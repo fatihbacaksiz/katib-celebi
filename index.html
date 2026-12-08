@@ -35,12 +35,19 @@
         .btn-mic.listening { background: #0284c7; animation: pulse 2s infinite; }
         .btn-mic.recording { background: var(--danger); animation: pulse 1.2s infinite; }
         .btn-success { background: var(--success); color: white; width: 100%; font-size: 1.05rem; margin-top: 12px; }
-        .btn-sm { padding: 5px 10px; font-size: 0.8rem; background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
-        .btn-sm:hover { color: var(--danger); border-color: var(--danger); }
+        .btn-sm { padding: 6px 12px; font-size: 0.85rem; background: #334155; border: 1px solid var(--border); color: var(--text); }
+        .btn-sm:hover { background: #475569; }
+        .btn-danger-sm { padding: 5px 10px; font-size: 0.8rem; background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
+        .btn-danger-sm:hover { color: var(--danger); border-color: var(--danger); }
 
         .status-text { font-size: 0.85rem; color: #fbbf24; text-align: center; margin-bottom: 6px; min-height: 20px; }
         .heard-text { font-size: 0.8rem; color: #38bdf8; text-align: center; margin-bottom: 12px; min-height: 18px; font-style: italic; }
+        .hint-box { font-size: 0.78rem; color: var(--text-muted); background: rgba(15, 23, 42, 0.6); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; border: 1px dashed var(--border); }
         @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+
+        .slider-group { margin-bottom: 12px; }
+        .slider-label { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px; }
+        input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
 
         .note-item { background: var(--bg); padding: 14px; border-radius: 8px; margin-bottom: 10px; border-left: 4px solid var(--primary); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
         .note-meta { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; }
@@ -53,17 +60,48 @@
 
 <header>
     <h1>📜 Kâtib Çelebi <span class="badge">Bulut & Yapay Zekâ</span></h1>
+    <button class="btn-sm" onclick="toggleVoicePanel()">⚙️ Ses Ayarı</button>
 </header>
+
+<!-- Ses Özelleştirme Paneli -->
+<div id="voicePanel" class="card" style="display: none; border-color: var(--primary);">
+    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Kâtib Çelebi Ses ve Hitabet Ayarları</h3>
+    
+    <div class="slider-group">
+        <div class="slider-label"><span>Ses Karakteri (Tarayıcı/Cihaz Sesleri)</span></div>
+        <select id="voiceSelect" onchange="saveVoicePrefs()"></select>
+    </div>
+
+    <div class="slider-group">
+        <div class="slider-label">
+            <span>Konuşma Hızı (Ağırbaşlı ↔ Hızlı)</span>
+            <span id="rateVal">0.90x</span>
+        </div>
+        <input type="range" id="rateRange" min="0.5" max="1.5" step="0.05" value="0.90" oninput="updateVoiceUI()">
+    </div>
+
+    <div class="slider-group">
+        <div class="slider-label">
+            <span>Ses Tonu (Tok/Kalın ↔ İnce)</span>
+            <span id="pitchVal">0.85</span>
+        </div>
+        <input type="range" id="pitchRange" min="0.5" max="1.4" step="0.05" value="0.85" oninput="updateVoiceUI()">
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 10px;">
+        <button class="btn-primary" onclick="testVoice()">🔊 Sesi Dinle ve Test Et</button>
+    </div>
+</div>
 
 <!-- Eser Seçimi -->
 <div class="card">
     <div class="row">
-        <select id="bookSelect" onchange="renderNotes()"></select>
+        <select id="bookSelect" onchange="onBookManualChange()"></select>
         <button class="btn-primary" onclick="addBook()">+ Yeni Eser</button>
     </div>
     <div style="display:flex; justify-content: space-between; align-items: center;">
         <span id="noteCount" style="font-size: 0.85rem; color: var(--text-muted);">Hafıza yükleniyor...</span>
-        <button class="btn-sm" onclick="deleteCurrentBook()">Eseri Kaldır</button>
+        <button class="btn-danger-sm" onclick="deleteCurrentBook()">Eseri Kaldır</button>
     </div>
 </div>
 
@@ -73,7 +111,11 @@
     <div id="statusText" class="status-text">Sesli mod kapalı. Başlatıp "Kâtib Çelebi" diye seslenebilirsiniz.</div>
     <div id="heardText" class="heard-text"></div>
     
-    <textarea id="noteInput" placeholder="Kâtib Çelebi'ye seslenebilir veya notunuzu buraya yazabilirsiniz..."></textarea>
+    <div class="hint-box">
+        💡 <strong>Sesli Komutlar:</strong> Çelebi'yi çağırdıktan sonra <em>"Kitabı değiştir: [Kitap Adı]"</em> veya <em>"[Kitap Adı] kitabına geç"</em> diyerek aktif eseri kilitleyebilir; notunuz bitince <em>"Kaydet"</em> diyebilirsiniz.
+    </div>
+
+    <textarea id="noteInput" placeholder="Aktif esere notunuzu sesli yazdırabilir veya doğrudan buraya yazabilirsiniz..."></textarea>
     <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
         <button id="saveBtn" class="btn-primary" onclick="saveNote()">🖋️ Kayda Geçir</button>
     </div>
@@ -93,10 +135,10 @@
 </div>
 
 <script>
-    // Apps Script Web Uygulaması URL'sini aşağıdaki tırnakların içine yapıştır:
     const API_URL = "https://script.google.com/macros/s/AKfycbz6Sy57TZbpTN0G-zZOCnSavMRJMiCr5LcRxhhH-tUUpHlcCnWN_qYuQiiBrJSqrEkV/exec";
 
     let books = {};
+    let availableVoices = [];
     const bookSelect = document.getElementById('bookSelect');
     const noteInput = document.getElementById('noteInput');
     const notesList = document.getElementById('notesList');
@@ -104,11 +146,100 @@
     const statusText = document.getElementById('statusText');
     const heardText = document.getElementById('heardText');
 
+    const voiceSelect = document.getElementById('voiceSelect');
+    const rateRange = document.getElementById('rateRange');
+    const pitchRange = document.getElementById('pitchRange');
+
     let recognition;
     let assistantActive = false;
     let isDictating = false;
 
-    // Apps Script API Haberleşme Fonksiyonu (CORS uyumlu text/plain POST)
+    function loadVoices() {
+        if (!('speechSynthesis' in window)) return;
+        const allVoices = window.speechSynthesis.getVoices();
+        if (allVoices.length === 0) return;
+
+        const trVoices = allVoices.filter(v => v.lang.toLowerCase().includes('tr'));
+        availableVoices = trVoices.length > 0 ? trVoices : allVoices;
+
+        const savedVoiceName = localStorage.getItem('katib_voice_name');
+        voiceSelect.innerHTML = '';
+
+        availableVoices.forEach(voice => {
+            const opt = document.createElement('option');
+            opt.value = voice.name;
+            opt.innerText = `${voice.name} (${voice.lang})`;
+            voiceSelect.appendChild(opt);
+        });
+
+        if (savedVoiceName && availableVoices.some(v => v.name === savedVoiceName)) {
+            voiceSelect.value = savedVoiceName;
+        } else {
+            const preferred = availableVoices.find(v => 
+                v.name.toLowerCase().includes('ahmet') || 
+                v.name.toLowerCase().includes('natural') || 
+                v.name.toLowerCase().includes('online')
+            );
+            if (preferred) voiceSelect.value = preferred.name;
+        }
+    }
+
+    if ('speechSynthesis' in window) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    function loadVoicePrefs() {
+        const savedRate = localStorage.getItem('katib_voice_rate') || '0.90';
+        const savedPitch = localStorage.getItem('katib_voice_pitch') || '0.85';
+        rateRange.value = savedRate;
+        pitchRange.value = savedPitch;
+        document.getElementById('rateVal').innerText = `${parseFloat(savedRate).toFixed(2)}x`;
+        document.getElementById('pitchVal').innerText = parseFloat(savedPitch).toFixed(2);
+    }
+
+    function updateVoiceUI() {
+        document.getElementById('rateVal').innerText = `${parseFloat(rateRange.value).toFixed(2)}x`;
+        document.getElementById('pitchVal').innerText = parseFloat(pitchRange.value).toFixed(2);
+        saveVoicePrefs();
+    }
+
+    function saveVoicePrefs() {
+        localStorage.setItem('katib_voice_name', voiceSelect.value);
+        localStorage.setItem('katib_voice_rate', rateRange.value);
+        localStorage.setItem('katib_voice_pitch', pitchRange.value);
+    }
+
+    function toggleVoicePanel() {
+        const panel = document.getElementById('voicePanel');
+        panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function testVoice() {
+        speak("Buyurun efendim, Kâtib Çelebi hizmetinizdedir. Aktif eserinizde not almaya hazırım.");
+    }
+
+    function speak(text, callback) {
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'tr-TR';
+            utterance.rate = parseFloat(rateRange.value);
+            utterance.pitch = parseFloat(pitchRange.value);
+
+            const selectedVoice = availableVoices.find(v => v.name === voiceSelect.value);
+            if (selectedVoice) {
+                utterance.voice = selectedVoice;
+            }
+
+            utterance.onend = () => { if (callback) callback(); };
+            utterance.onerror = () => { if (callback) callback(); };
+            window.speechSynthesis.speak(utterance);
+        } else {
+            if (callback) callback();
+        }
+    }
+
     async function callBackend(payload) {
         const response = await fetch(API_URL, {
             method: "POST",
@@ -118,15 +249,71 @@
         return await response.json();
     }
 
-    function speak(text, callback) {
-        if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = 'tr-TR';
-            utterance.onend = () => { if (callback) callback(); };
-            window.speechSynthesis.speak(utterance);
+    // Türkçe baş harfleri büyütme yardımcısı
+    function toTitleCaseTR(str) {
+        return str.split(' ')
+            .filter(w => w.length > 0)
+            .map(w => w.charAt(0).toLocaleUpperCase('tr-TR') + w.slice(1).toLocaleLowerCase('tr-TR'))
+            .join(' ');
+    }
+
+    // Sesli cümleden kitap adı değiştirme komutunu yakalar
+    function extractBookSwitchCommand(rawText) {
+        const clean = rawText.trim().replace(/[.,!?]+$/, '');
+        
+        // Kalıp 1: "kitabı değiştir [Kitap Adı]" veya "eseri değiştir [Kitap Adı]"
+        let match = clean.match(/^(?:kitabı|kitabi|eseri|aktif kitabı|aktif eseri)\s+değiştir\s+(.+)$/i);
+        if (match && match[1]) return match[1].trim();
+
+        // Kalıp 2: "[Kitap Adı] kitabına geç" veya "[Kitap Adı] eserine geç"
+        match = clean.match(/^(.+?)\s+(?:kitabına|kitabina|eserine)\s+(?:geç|gec|dön|don)$/i);
+        if (match && match[1]) return match[1].trim();
+
+        // Kalıp 3: "aktif kitap [Kitap Adı]" veya "yeni kitap [Kitap Adı]"
+        match = clean.match(/^(?:aktif|yeni)\s+(?:kitap|eser)\s+(.+)$/i);
+        if (match && match[1]) return match[1].trim();
+
+        return null;
+    }
+
+    // Kitabı bulur (benzer isim varsa eşleştirir, yoksa yeni oluşturur) ve aktif eder
+    async function switchOrCreateBookVoice(spokenBookName) {
+        const formattedName = toTitleCaseTR(spokenBookName);
+        const existingKeys = Object.keys(books);
+        
+        // Mevcut kitaplar arasında büyük/küçük harf duyarsız arama
+        const matchedKey = existingKeys.find(k => k.toLocaleLowerCase('tr-TR') === formattedName.toLocaleLowerCase('tr-TR'));
+
+        if (matchedKey) {
+            bookSelect.value = matchedKey;
+            localStorage.setItem('katib_active_book', matchedKey);
+            renderNotes();
+            statusText.innerText = `Aktif eser "${matchedKey}" olarak değiştirildi. Notunuzu söyleyebilirsiniz.`;
+            recognition.stop();
+            speak(`${matchedKey} eserine geçtim efendim, notunuzu dinliyorum.`, () => {
+                if (assistantActive) {
+                    try { recognition.start(); } catch(e) {}
+                }
+            });
         } else {
-            if (callback) callback();
+            // Listede yoksa otomatik oluştur ve buluta kaydet
+            books[formattedName] = [];
+            populateBookSelect(formattedName);
+            localStorage.setItem('katib_active_book', formattedName);
+            statusText.innerText = `Yeni eser "${formattedName}" açıldı. Notunuzu söyleyebilirsiniz.`;
+            
+            recognition.stop();
+            speak(`${formattedName} adlı yeni eseri açtım efendim, notunuzu dinliyorum.`, () => {
+                if (assistantActive) {
+                    try { recognition.start(); } catch(e) {}
+                }
+            });
+
+            const res = await callBackend({ action: "createBook", kitap: formattedName });
+            if (res.status === "success") {
+                books[formattedName].unshift(res.note);
+                renderNotes();
+            }
         }
     }
 
@@ -157,15 +344,17 @@
 
             const combined = (finalTranscript + interimTranscript).toLocaleLowerCase('tr-TR');
 
+            // 1. Nöbet Modu: Hitap kelimesini yakalama
             if (!isDictating) {
                 const wakeWords = ["katip", "kâtip", "katib", "çelebi", "fatih çelebi", "kadir çelebi"];
                 const triggered = wakeWords.some(word => combined.includes(word));
 
                 if (triggered) {
                     isDictating = true;
+                    const activeBook = bookSelect.value;
                     micBtn.className = "btn-mic recording";
-                    micBtn.innerText = "🔴 Dinliyor... (Bitirmek için 'Kaydet' deyin)";
-                    statusText.innerText = "Buyurun efendim, notunuzu alıyorum...";
+                    micBtn.innerText = `🔴 Dinliyor (${activeBook})...`;
+                    statusText.innerText = `Buyurun efendim, "${activeBook}" için dinliyorum...`;
                     heardText.innerText = "";
                     
                     recognition.stop();
@@ -178,14 +367,26 @@
                 return;
             }
 
+            // 2. Dikte Modu: Komut veya Not Algılama
             if (finalTranscript) {
                 const cleanFinal = finalTranscript.trim();
-                const lowerClean = cleanFinal.toLocaleLowerCase('tr-TR');
+                const lowerClean = cleanFinal.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '');
+
+                // A) Kitap değiştirme komutu mu?
+                const targetBook = extractBookSwitchCommand(cleanFinal);
+                if (targetBook) {
+                    switchOrCreateBookVoice(targetBook);
+                    return;
+                }
+
+                // B) Kaydetme komutu mu?
                 if (lowerClean === "kaydet" || lowerClean === "notu kaydet" || lowerClean === "kayda geçir") {
                     saveNote();
                     speak("Notunuzu kayda geçirdim efendim.");
                     return;
                 }
+
+                // C) Normal not metni
                 noteInput.value += finalTranscript;
                 noteInput.dataset.source = "Sesli";
             }
@@ -218,7 +419,7 @@
             isDictating = false;
             micBtn.className = "btn-mic listening";
             micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
-            statusText.innerText = "Sizi dinliyorum. Not yazdırmak için 'Kâtib Çelebi' demeniz yeterli.";
+            statusText.innerText = `Aktif Eser: "${bookSelect.value}". Not için 'Kâtib Çelebi' demeniz yeterli.`;
             heardText.innerText = "Mikrofon dinlemede...";
             try { recognition.start(); } catch(e) {}
         }
@@ -235,6 +436,7 @@
     }
 
     async function initApp() {
+        loadVoicePrefs();
         try {
             const res = await fetch(`${API_URL}?action=getInitialData`);
             const json = await res.json();
@@ -242,12 +444,13 @@
                 books = json.data;
             }
         } catch (e) {
-            statusText.innerText = "Hafıza bağlantısı kurulamadı. API_URL adresini kontrol edin.";
+            statusText.innerText = "Hafıza bağlantısı kurulamadı.";
         }
         if (Object.keys(books).length === 0) {
             books["İlk Eserim"] = [];
         }
-        populateBookSelect();
+        const lastActive = localStorage.getItem('katib_active_book');
+        populateBookSelect(lastActive);
     }
 
     function populateBookSelect(selectedTitle) {
@@ -259,7 +462,15 @@
             opt.innerText = "📖 " + title;
             bookSelect.appendChild(opt);
         });
-        if (current && books[current]) bookSelect.value = current;
+        if (current && books[current]) {
+            bookSelect.value = current;
+        }
+        localStorage.setItem('katib_active_book', bookSelect.value);
+        renderNotes();
+    }
+
+    function onBookManualChange() {
+        localStorage.setItem('katib_active_book', bookSelect.value);
         renderNotes();
     }
 
@@ -311,7 +522,7 @@
                     isDictating = false;
                     micBtn.className = "btn-mic listening";
                     micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
-                    statusText.innerText = "Kayıt alındı. Tekrar seslenebilirsiniz.";
+                    statusText.innerText = `"${title}" eserine kayıt alındı. Tekrar seslenebilirsiniz.`;
                     heardText.innerText = "";
                 }
                 renderNotes();
@@ -347,7 +558,7 @@
                     <div class="note-meta">${n.type === 'Sesli' ? '🎙️' : '🖋️'} ${n.type} • ${n.date}</div>
                     <div>${n.text}</div>
                 </div>
-                <button class="btn-sm" onclick="deleteNote(${n.id})">Sil</button>
+                <button class="btn-danger-sm" onclick="deleteNote(${n.id})">Sil</button>
             </div>
         `).join('');
     }
