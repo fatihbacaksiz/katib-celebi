@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kâtib Çelebi - İlim ve Kitap Asistanı</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --primary: #d97706;
+            --primary-hover: #b45309;
+            --danger: #ef4444;
+            --success: #10b981;
+            --text: #f8fafc;
+            --text-muted: #94a3b8;
+            --border: #334155;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); padding: 16px; max-width: 720px; margin: 0 auto; line-height: 1.6; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+        h1 { font-size: 1.4rem; display: flex; align-items: center; gap: 10px; color: #fbbf24; }
+        .badge { background: var(--primary); color: #fff; font-size: 0.72rem; padding: 3px 8px; border-radius: 12px; }
+        
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+        .row { display: flex; gap: 10px; margin-bottom: 12px; }
+        select, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 1rem; }
+        textarea { resize: vertical; min-height: 95px; }
+        
+        button { padding: 12px 16px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-primary { background: var(--primary); color: white; white-space: nowrap; }
+        .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+        .btn-mic { background: #334155; color: white; width: 100%; margin-bottom: 8px; border: 1px solid #475569; }
+        .btn-mic.listening { background: #0284c7; animation: pulse 2s infinite; }
+        .btn-mic.recording { background: var(--danger); animation: pulse 1.2s infinite; }
+        .btn-success { background: var(--success); color: white; width: 100%; font-size: 1.05rem; margin-top: 12px; }
+        .btn-sm { padding: 5px 10px; font-size: 0.8rem; background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
+        .btn-sm:hover { color: var(--danger); border-color: var(--danger); }
+
+        .status-text { font-size: 0.85rem; color: #fbbf24; text-align: center; margin-bottom: 6px; min-height: 20px; }
+        .heard-text { font-size: 0.8rem; color: #38bdf8; text-align: center; margin-bottom: 12px; min-height: 18px; font-style: italic; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+
+        .note-item { background: var(--bg); padding: 14px; border-radius: 8px; margin-bottom: 10px; border-left: 4px solid var(--primary); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+        .note-meta { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; }
+        .summary-box { background: rgba(16, 185, 129, 0.1); border: 1px solid var(--success); padding: 18px; border-radius: 10px; margin-top: 15px; display: none; white-space: pre-wrap; font-size: 0.95rem; }
+        .summary-box h3 { color: var(--success); margin-bottom: 10px; }
+        .empty-state { text-align: center; color: var(--text-muted); padding: 20px; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>📜 Kâtib Çelebi <span class="badge">Bulut & Yapay Zekâ</span></h1>
+</header>
+
+<!-- Eser Seçimi -->
+<div class="card">
+    <div class="row">
+        <select id="bookSelect" onchange="renderNotes()"></select>
+        <button class="btn-primary" onclick="addBook()">+ Yeni Eser</button>
+    </div>
+    <div style="display:flex; justify-content: space-between; align-items: center;">
+        <span id="noteCount" style="font-size: 0.85rem; color: var(--text-muted);">Hafıza yükleniyor...</span>
+        <button class="btn-sm" onclick="deleteCurrentBook()">Eseri Kaldır</button>
+    </div>
+</div>
+
+<!-- Sesli Hitap ve Not Alma -->
+<div class="card">
+    <button id="micBtn" class="btn-mic" onclick="toggleAssistant()">🎙️ Kâtib Çelebi'yi Çağır (Sesli Mod)</button>
+    <div id="statusText" class="status-text">Sesli mod kapalı. Başlatıp "Kâtib Çelebi" diye seslenebilirsiniz.</div>
+    <div id="heardText" class="heard-text"></div>
+    
+    <textarea id="noteInput" placeholder="Kâtib Çelebi'ye seslenebilir veya notunuzu buraya yazabilirsiniz..."></textarea>
+    <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+        <button id="saveBtn" class="btn-primary" onclick="saveNote()">🖋️ Kayda Geçir</button>
+    </div>
+</div>
+
+<!-- Kayıtlı Notlar ve Hulâsa -->
+<div class="card">
+    <h3 style="margin-bottom: 15px; font-size: 1.1rem;">Tutulan Kayıtlar</h3>
+    <div id="notesList"><div class="empty-state">Kayıtlar getiriliyor...</div></div>
+    
+    <button id="summaryBtn" class="btn-success" onclick="generateSummary()">✨ Eseri Tamamla ve Kâtib Çelebi'ye Yorumlat</button>
+    
+    <div id="summaryBox" class="summary-box">
+        <h3>📑 Kâtib Çelebi'nin Hulâsası ve Mütalaası</h3>
+        <div id="summaryContent"></div>
+    </div>
+</div>
+
+<script>
+    // Apps Script Web Uygulaması URL'sini aşağıdaki tırnakların içine yapıştır:
+    const API_URL = "https://script.google.com/macros/s/AKfycbz6Sy57TZbpTN0G-zZOCnSavMRJMiCr5LcRxhhH-tUUpHlcCnWN_qYuQiiBrJSqrEkV/exec";
+
+    let books = {};
+    const bookSelect = document.getElementById('bookSelect');
+    const noteInput = document.getElementById('noteInput');
+    const notesList = document.getElementById('notesList');
+    const micBtn = document.getElementById('micBtn');
+    const statusText = document.getElementById('statusText');
+    const heardText = document.getElementById('heardText');
+
+    let recognition;
+    let assistantActive = false;
+    let isDictating = false;
+
+    // Apps Script API Haberleşme Fonksiyonu (CORS uyumlu text/plain POST)
+    async function callBackend(payload) {
+        const response = await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload)
+        });
+        return await response.json();
+    }
+
+    function speak(text, callback) {
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'tr-TR';
+            utterance.onend = () => { if (callback) callback(); };
+            window.speechSynthesis.speak(utterance);
+        } else {
+            if (callback) callback();
+        }
+    }
+
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        recognition = new SpeechRecognition();
+        recognition.lang = 'tr-TR';
+        recognition.continuous = true;
+        recognition.interimResults = true;
+
+        recognition.onresult = (event) => {
+            let finalTranscript = '';
+            let interimTranscript = '';
+
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+                const transcript = event.results[i][0].transcript;
+                if (event.results[i].isFinal) {
+                    finalTranscript += transcript + ' ';
+                } else {
+                    interimTranscript += transcript;
+                }
+            }
+
+            const rawText = (finalTranscript || interimTranscript).trim();
+            if (rawText) {
+                heardText.innerText = `Duyulan: "${rawText}"`;
+            }
+
+            const combined = (finalTranscript + interimTranscript).toLocaleLowerCase('tr-TR');
+
+            if (!isDictating) {
+                const wakeWords = ["katip", "kâtip", "katib", "çelebi", "fatih çelebi", "kadir çelebi"];
+                const triggered = wakeWords.some(word => combined.includes(word));
+
+                if (triggered) {
+                    isDictating = true;
+                    micBtn.className = "btn-mic recording";
+                    micBtn.innerText = "🔴 Dinliyor... (Bitirmek için 'Kaydet' deyin)";
+                    statusText.innerText = "Buyurun efendim, notunuzu alıyorum...";
+                    heardText.innerText = "";
+                    
+                    recognition.stop();
+                    speak("Buyurun efendim, dinliyorum.", () => {
+                        if (assistantActive) {
+                            try { recognition.start(); } catch(e) {}
+                        }
+                    });
+                }
+                return;
+            }
+
+            if (finalTranscript) {
+                const cleanFinal = finalTranscript.trim();
+                const lowerClean = cleanFinal.toLocaleLowerCase('tr-TR');
+                if (lowerClean === "kaydet" || lowerClean === "notu kaydet" || lowerClean === "kayda geçir") {
+                    saveNote();
+                    speak("Notunuzu kayda geçirdim efendim.");
+                    return;
+                }
+                noteInput.value += finalTranscript;
+                noteInput.dataset.source = "Sesli";
+            }
+        };
+
+        recognition.onerror = (e) => {
+            if (e.error === 'not-allowed') {
+                statusText.innerText = "Mikrofon izni verilmedi. Tarayıcı ayarlarından izin verin.";
+                stopAll();
+            } else if (e.error !== 'no-speech') {
+                heardText.innerText = `Ses motoru uyarısı: ${e.error}`;
+            }
+        };
+
+        recognition.onend = () => {
+            if (assistantActive) {
+                try { recognition.start(); } catch (e) {}
+            }
+        };
+    } else {
+        micBtn.disabled = true;
+        micBtn.innerText = "⚠️ Tarayıcınız sesli hitabı desteklemiyor";
+    }
+
+    function toggleAssistant() {
+        if (assistantActive) {
+            stopAll();
+        } else {
+            assistantActive = true;
+            isDictating = false;
+            micBtn.className = "btn-mic listening";
+            micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
+            statusText.innerText = "Sizi dinliyorum. Not yazdırmak için 'Kâtib Çelebi' demeniz yeterli.";
+            heardText.innerText = "Mikrofon dinlemede...";
+            try { recognition.start(); } catch(e) {}
+        }
+    }
+
+    function stopAll() {
+        assistantActive = false;
+        isDictating = false;
+        if (recognition) recognition.stop();
+        micBtn.className = "btn-mic";
+        micBtn.innerText = "🎙️ Kâtib Çelebi'yi Çağır (Sesli Mod)";
+        statusText.innerText = "Sesli mod kapatıldı.";
+        heardText.innerText = "";
+    }
+
+    async function initApp() {
+        try {
+            const res = await fetch(`${API_URL}?action=getInitialData`);
+            const json = await res.json();
+            if (json.status === "success") {
+                books = json.data;
+            }
+        } catch (e) {
+            statusText.innerText = "Hafıza bağlantısı kurulamadı. API_URL adresini kontrol edin.";
+        }
+        if (Object.keys(books).length === 0) {
+            books["İlk Eserim"] = [];
+        }
+        populateBookSelect();
+    }
+
+    function populateBookSelect(selectedTitle) {
+        const current = selectedTitle || bookSelect.value;
+        bookSelect.innerHTML = '';
+        Object.keys(books).forEach(title => {
+            const opt = document.createElement('option');
+            opt.value = title;
+            opt.innerText = "📖 " + title;
+            bookSelect.appendChild(opt);
+        });
+        if (current && books[current]) bookSelect.value = current;
+        renderNotes();
+    }
+
+    async function addBook() {
+        const title = prompt("Okuduğunuz eserin adını girin:");
+        if (title && title.trim() !== "") {
+            const cleanTitle = title.trim();
+            if (!books[cleanTitle]) {
+                books[cleanTitle] = [];
+                populateBookSelect(cleanTitle);
+                const res = await callBackend({ action: "createBook", kitap: cleanTitle });
+                if (res.status === "success") {
+                    books[cleanTitle].unshift(res.note);
+                    renderNotes();
+                }
+            }
+        }
+    }
+
+    async function deleteCurrentBook() {
+        const title = bookSelect.value;
+        if (confirm(`"${title}" eserini ve tüm kayıtlarını silmek istediğinize emin misiniz?`)) {
+            delete books[title];
+            if (Object.keys(books).length === 0) books["Yeni Eser"] = [];
+            populateBookSelect();
+            await callBackend({ action: "deleteBook", kitap: title });
+        }
+    }
+
+    async function saveNote() {
+        const text = noteInput.value.trim();
+        if (!text) return;
+
+        const title = bookSelect.value;
+        const type = noteInput.dataset.source || "Yazılı";
+        const saveBtn = document.getElementById('saveBtn');
+        
+        saveBtn.disabled = true;
+        saveBtn.innerText = "Kaydediliyor...";
+
+        try {
+            const res = await callBackend({ action: "addNote", kitap: title, tur: type, metin: text });
+            if (res.status === "success") {
+                books[title].unshift(res.note);
+                noteInput.value = '';
+                delete noteInput.dataset.source;
+
+                if (assistantActive) {
+                    isDictating = false;
+                    micBtn.className = "btn-mic listening";
+                    micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
+                    statusText.innerText = "Kayıt alındı. Tekrar seslenebilirsiniz.";
+                    heardText.innerText = "";
+                }
+                renderNotes();
+            }
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.innerText = "🖋️ Kayda Geçir";
+        }
+    }
+
+    async function deleteNote(id) {
+        const title = bookSelect.value;
+        books[title] = books[title].filter(n => n.id !== id);
+        renderNotes();
+        await callBackend({ action: "deleteNote", id: id });
+    }
+
+    function renderNotes() {
+        const title = bookSelect.value;
+        const list = books[title] || [];
+        const visibleNotes = list.filter(n => n.type !== "Sistem");
+        document.getElementById('noteCount').innerText = `${visibleNotes.length} kayıt mevcut`;
+        document.getElementById('summaryBox').style.display = 'none';
+
+        if (visibleNotes.length === 0) {
+            notesList.innerHTML = '<div class="empty-state">Bu eser için henüz bir kayıt düşülmemiş.</div>';
+            return;
+        }
+
+        notesList.innerHTML = visibleNotes.map(n => `
+            <div class="note-item">
+                <div>
+                    <div class="note-meta">${n.type === 'Sesli' ? '🎙️' : '🖋️'} ${n.type} • ${n.date}</div>
+                    <div>${n.text}</div>
+                </div>
+                <button class="btn-sm" onclick="deleteNote(${n.id})">Sil</button>
+            </div>
+        `).join('');
+    }
+
+    async function generateSummary() {
+        const title = bookSelect.value;
+        const summaryBtn = document.getElementById('summaryBtn');
+        const summaryBox = document.getElementById('summaryBox');
+        const summaryContent = document.getElementById('summaryContent');
+
+        summaryBtn.disabled = true;
+        summaryBtn.innerText = "⏳ Kâtib Çelebi notları mütalaa ediyor...";
+        summaryBox.style.display = 'none';
+
+        try {
+            const res = await callBackend({ action: "summarize", kitap: title });
+            if (res.status === "success") {
+                summaryContent.innerText = res.summary;
+                summaryBox.style.display = 'block';
+                speak("Efendim, eserin hulâsasını ve mütalaamı hazırladım.");
+            }
+        } finally {
+            summaryBtn.disabled = false;
+            summaryBtn.innerText = "✨ Eseri Tamamla ve Kâtib Çelebi'ye Yorumlat";
+        }
+    }
+
+    initApp();
+</script>
+</body>
+</html>
