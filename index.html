@@ -34,6 +34,7 @@
         .btn-mic { background: #334155; color: white; width: 100%; margin-bottom: 8px; border: 1px solid #475569; }
         .btn-mic.listening { background: #0284c7; animation: pulse 2s infinite; }
         .btn-mic.recording { background: var(--danger); animation: pulse 1.2s infinite; }
+        .btn-mic.speaking { background: #7c3aed; }
         .btn-success { background: var(--success); color: white; width: 100%; font-size: 1.05rem; margin-top: 12px; }
         .btn-sm { padding: 6px 12px; font-size: 0.85rem; background: #334155; border: 1px solid var(--border); color: var(--text); }
         .btn-sm:hover { background: #475569; }
@@ -69,9 +70,9 @@
     <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Gemini Ses Karakteri Seçimi</h3>
     
     <div class="slider-group">
-        <div class="slider-label"><span>Gemini Ses Sanatçısı</span></div>
+        <div class="slider-label"><span>Gemini Ses Sanatçısı (Tüm Uygulamada Sabit Kalır)</span></div>
         <select id="voiceSelect" onchange="saveVoicePrefs()">
-            <option value="Charon">Charon — Tok, Bilge ve Ağırbaşlı (Önerilen)</option>
+            <option value="Charon">Charon — Tok, Bilge ve Ağırbaşlı (Erkek)</option>
             <option value="Fenrir">Fenrir — Güçlü, Net ve Dinamik (Erkek)</option>
             <option value="Puck">Puck — Samimi, Akıcı ve Orta Ton (Erkek)</option>
             <option value="Kore">Kore — Duru, Sakin ve Diksiyonu Güçlü (Kadın)</option>
@@ -88,7 +89,7 @@
     </div>
 
     <div style="display: flex; justify-content: flex-end; gap: 10px;">
-        <button id="testVoiceBtn" class="btn-primary" onclick="testVoice()">🔊 Gemini Sesini Dinle</button>
+        <button id="testVoiceBtn" class="btn-primary" onclick="testVoice()">🔊 Seçili Sesi Dinle</button>
     </div>
 </div>
 
@@ -140,7 +141,7 @@
     const API_URL = "https://script.google.com/macros/s/AKfycbz6Sy57TZbpTN0G-zZOCnSavMRJMiCr5LcRxhhH-tUUpHlcCnWN_qYuQiiBrJSqrEkV/exec";
 
     let books = {};
-    const audioCache = {}; // Sabit cevapları anında oynatmak için önbellek
+    const audioCache = {};
     let currentAudio = null;
 
     const bookSelect = document.getElementById('bookSelect');
@@ -156,6 +157,7 @@
     let recognition;
     let assistantActive = false;
     let isDictating = false;
+    let isSpeaking = false; // Çelebi konuşurken mikrofonu kesin olarak kilitleyen bayrak
 
     function loadVoicePrefs() {
         const savedVoice = localStorage.getItem('katib_gemini_voice') || 'Charon';
@@ -180,7 +182,46 @@
         panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
     }
 
-    // Gemini'nin ürettiği ham ses verisini (PCM/WAV) tarayıcıda oynatılabilir WAV formatına çevirir
+    function pauseMicForSpeech() {
+        isSpeaking = true;
+        if (recognition) {
+            try { recognition.abort(); } catch(e) {}
+        }
+        if (assistantActive) {
+            micBtn.className = "btn-mic speaking";
+            micBtn.innerText = "🗣️ Kâtib Çelebi Konuşuyor (Mikrofon Kilitli)...";
+        }
+    }
+
+    function resumeMicAfterSpeech() {
+        // Odadaki hoparlör yankısının sönümlenmesi için 450ms bekle, sonra mikrofonu aç
+        setTimeout(() => {
+            isSpeaking = false;
+            if (assistantActive) {
+                updateMicButtonState();
+                if (recognition) {
+                    try { recognition.start(); } catch(e) {}
+                }
+            }
+        }, 450);
+    }
+
+    function updateMicButtonState() {
+        if (!assistantActive) {
+            micBtn.className = "btn-mic";
+            micBtn.innerText = "🎙️ Kâtib Çelebi'yi Çağır (Sesli Mod)";
+            return;
+        }
+        if (isDictating) {
+            const activeBook = bookSelect.value;
+            micBtn.className = "btn-mic recording";
+            micBtn.innerText = `🔴 Dinliyor (${activeBook})...`;
+        } else {
+            micBtn.className = "btn-mic listening";
+            micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
+        }
+    }
+
     function createPlayableAudioUrl(base64Data, mimeType) {
         const byteCharacters = atob(base64Data);
         const byteNumbers = new Array(byteCharacters.length);
@@ -189,13 +230,11 @@
         }
         const byteArray = new Uint8Array(byteNumbers);
 
-        // Eğer doğrudan wav/mp3 döndüyse blob yap
         if (mimeType && (mimeType.includes('wav') || mimeType.includes('mp3') || mimeType.includes('ogg'))) {
             const blob = new Blob([byteArray], { type: mimeType });
             return URL.createObjectURL(blob);
         }
 
-        // Ham Linear16 PCM (24000 Hz, 1 kanal, 16-bit) için WAV başlığı ekle
         const sampleRate = 24000;
         const wavBuffer = new ArrayBuffer(44 + byteArray.length);
         const view = new DataView(wavBuffer);
@@ -211,8 +250,8 @@
         writeString(8, 'WAVE');
         writeString(12, 'fmt ');
         view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true); // PCM
-        view.setUint16(22, 1, true); // Mono
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
         view.setUint32(24, sampleRate, true);
         view.setUint32(28, sampleRate * 2, true);
         view.setUint16(32, 2, true);
@@ -227,29 +266,30 @@
         return URL.createObjectURL(blob);
     }
 
-    // Gemini API üzerinden doğal insan sesiyle konuşma fonksiyonu
-    async function speak(text, callback) {
+    // Seçili Gemini Sesi ile Tutarlı ve Yankısız Konuşma Motoru
+    async function speak(text, onComplete) {
+        pauseMicForSpeech();
+
         if (currentAudio) {
             currentAudio.pause();
             currentAudio = null;
         }
 
-        const voice = voiceSelect.value || 'Charon';
-        const cacheKey = `${voice}_${text}`;
+        const selectedVoice = voiceSelect.value || 'Charon';
+        const cacheKey = `${selectedVoice}::${text}`;
 
         try {
             let audioUrl = audioCache[cacheKey];
 
             if (!audioUrl) {
-                const res = await callBackend({ action: "speak", text: text, voice: voice });
-                if (res.status === "success" && res.audio) {
+                const res = await callBackend({ action: "speak", text: text, voice: selectedVoice });
+                if (res.status === "success" && res.audio && res.audio.data) {
                     audioUrl = createPlayableAudioUrl(res.audio.data, res.audio.mimeType);
-                    // Kısa kalıp cümleleri önbelleğe al (sonraki seferlerde 0 saniyede çalar)
-                    if (text.length < 120) {
+                    if (text.length < 150) {
                         audioCache[cacheKey] = audioUrl;
                     }
                 } else {
-                    throw new Error("Ses verisi alınamadı");
+                    throw new Error(res.message || "Ses verisi alınamadı");
                 }
             }
 
@@ -259,35 +299,33 @@
 
             audio.onended = () => {
                 currentAudio = null;
-                if (callback) callback();
+                resumeMicAfterSpeech();
+                if (onComplete) onComplete();
             };
+
             audio.onerror = () => {
                 currentAudio = null;
-                if (callback) callback();
+                resumeMicAfterSpeech();
+                if (onComplete) onComplete();
             };
 
             await audio.play();
         } catch (err) {
-            console.error("Gemini ses hatası, yedek sese geçiliyor:", err);
-            // Bağlantı hatası olursa tarayıcı sesine düş
-            if ('speechSynthesis' in window) {
-                const u = new SpeechSynthesisUtterance(text);
-                u.lang = 'tr-TR';
-                u.onend = () => { if (callback) callback(); };
-                window.speechSynthesis.speak(u);
-            } else if (callback) {
-                callback();
-            }
+            console.error("Gemini TTS Hatası:", err);
+            statusText.innerText = `Ses Motoru Uyarısı (${selectedVoice}): ${err.message}`;
+            resumeMicAfterSpeech();
+            if (onComplete) onComplete();
         }
     }
 
     async function testVoice() {
         const btn = document.getElementById('testVoiceBtn');
+        const voiceName = voiceSelect.options[voiceSelect.selectedIndex].text.split('—')[0].trim();
         btn.disabled = true;
         btn.innerText = "⏳ Ses hazırlanıyor...";
-        await speak("Buyurun efendim, Kâtib Çelebi hizmetinizdedir. İlim meclisimizde hangi eseri mütalaa ediyoruz?");
+        await speak(`Buyurun efendim, ben ${voiceName} sesiyle Kâtib Çelebi. İlim meclisimizde notlarınızı almaya hazırım.`);
         btn.disabled = false;
-        btn.innerText = "🔊 Gemini Sesini Dinle";
+        btn.innerText = "🔊 Seçili Sesi Dinle";
     }
 
     async function readSummaryAloud() {
@@ -337,29 +375,19 @@
         const existingKeys = Object.keys(books);
         const matchedKey = existingKeys.find(k => k.toLocaleLowerCase('tr-TR') === formattedName.toLocaleLowerCase('tr-TR'));
 
-        recognition.stop();
-
         if (matchedKey) {
             bookSelect.value = matchedKey;
             localStorage.setItem('katib_active_book', matchedKey);
             renderNotes();
             statusText.innerText = `Aktif eser "${matchedKey}" olarak değiştirildi. Notunuzu söyleyebilirsiniz.`;
-            await speak(`${matchedKey} eserine geçtim efendim, dinliyorum.`, () => {
-                if (assistantActive) {
-                    try { recognition.start(); } catch(e) {}
-                }
-            });
+            await speak(`${matchedKey} eserine geçtim efendim, dinliyorum.`);
         } else {
             books[formattedName] = [];
             populateBookSelect(formattedName);
             localStorage.setItem('katib_active_book', formattedName);
             statusText.innerText = `Yeni eser "${formattedName}" açıldı. Notunuzu söyleyebilirsiniz.`;
             
-            await speak(`${formattedName} adlı yeni eseri açtım efendim, dinliyorum.`, () => {
-                if (assistantActive) {
-                    try { recognition.start(); } catch(e) {}
-                }
-            });
+            await speak(`${formattedName} adlı yeni eseri açtım efendim, dinliyorum.`);
 
             const res = await callBackend({ action: "createBook", kitap: formattedName });
             if (res.status === "success") {
@@ -377,6 +405,9 @@
         recognition.interimResults = true;
 
         recognition.onresult = (event) => {
+            // Çelebi konuşurken gelen hiçbir sesi işleme alma
+            if (isSpeaking) return;
+
             let finalTranscript = '';
             let interimTranscript = '';
 
@@ -396,6 +427,7 @@
 
             const combined = (finalTranscript + interimTranscript).toLocaleLowerCase('tr-TR');
 
+            // 1. Nöbet Modu: Hitap kelimesini yakalama
             if (!isDictating) {
                 const wakeWords = ["katip", "kâtip", "katib", "çelebi", "fatih çelebi", "kadir çelebi"];
                 const triggered = wakeWords.some(word => combined.includes(word));
@@ -403,59 +435,55 @@
                 if (triggered) {
                     isDictating = true;
                     const activeBook = bookSelect.value;
-                    micBtn.className = "btn-mic recording";
-                    micBtn.innerText = `🔴 Dinliyor (${activeBook})...`;
                     statusText.innerText = `Buyurun efendim, "${activeBook}" için dinliyorum...`;
                     heardText.innerText = "";
-                    
-                    recognition.stop();
-                    speak("Buyurun efendim, dinliyorum.", () => {
-                        if (assistantActive) {
-                            try { recognition.start(); } catch(e) {}
-                        }
-                    });
+                    speak("Buyurun efendim, dinliyorum.");
                 }
                 return;
             }
 
+            // 2. Dikte Modu: Sadece kesinleşmiş (final) cümleleri işle
             if (finalTranscript) {
                 const cleanFinal = finalTranscript.trim();
                 const lowerClean = cleanFinal.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '');
 
+                // Yanlışlıkla hitap kelimesi tekrar duyulduysa nota ekleme
+                if (["katip çelebi", "kâtib çelebi", "kâtip çelebi", "çelebi"].includes(lowerClean)) {
+                    return;
+                }
+
+                // Kitap değiştirme komutu mu?
                 const targetBook = extractBookSwitchCommand(cleanFinal);
                 if (targetBook) {
                     switchOrCreateBookVoice(targetBook);
                     return;
                 }
 
+                // Kaydetme komutu mu?
                 if (lowerClean === "kaydet" || lowerClean === "notu kaydet" || lowerClean === "kayda geçir") {
-                    recognition.stop();
-                    saveNote().then(() => {
-                        speak("Notunuzu kayda geçirdim efendim.", () => {
-                            if (assistantActive) {
-                                try { recognition.start(); } catch(e) {}
-                            }
-                        });
-                    });
+                    saveNote(true); // Sesli onay vererek kaydet
                     return;
                 }
 
+                // Normal not metni
                 noteInput.value += finalTranscript;
                 noteInput.dataset.source = "Sesli";
             }
         };
 
         recognition.onerror = (e) => {
+            if (isSpeaking) return;
             if (e.error === 'not-allowed') {
                 statusText.innerText = "Mikrofon izni verilmedi. Tarayıcı ayarlarından izin verin.";
                 stopAll();
-            } else if (e.error !== 'no-speech') {
+            } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
                 heardText.innerText = `Ses motoru uyarısı: ${e.error}`;
             }
         };
 
         recognition.onend = () => {
-            if (assistantActive && !currentAudio) {
+            // Sadece asistan aktifse ve Çelebi konuşmuyorsa mikrofonu yeniden başlat
+            if (assistantActive && !isSpeaking) {
                 try { recognition.start(); } catch (e) {}
             }
         };
@@ -470,8 +498,8 @@
         } else {
             assistantActive = true;
             isDictating = false;
-            micBtn.className = "btn-mic listening";
-            micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
+            isSpeaking = false;
+            updateMicButtonState();
             statusText.innerText = `Aktif Eser: "${bookSelect.value}". Not için 'Kâtib Çelebi' demeniz yeterli.`;
             heardText.innerText = "Mikrofon dinlemede...";
             try { recognition.start(); } catch(e) {}
@@ -481,13 +509,15 @@
     function stopAll() {
         assistantActive = false;
         isDictating = false;
-        if (recognition) recognition.stop();
+        isSpeaking = false;
+        if (recognition) {
+            try { recognition.abort(); } catch(e) {}
+        }
         if (currentAudio) {
             currentAudio.pause();
             currentAudio = null;
         }
-        micBtn.className = "btn-mic";
-        micBtn.innerText = "🎙️ Kâtib Çelebi'yi Çağır (Sesli Mod)";
+        updateMicButtonState();
         statusText.innerText = "Sesli mod kapatıldı.";
         heardText.innerText = "";
     }
@@ -557,9 +587,14 @@
         }
     }
 
-    async function saveNote() {
+    async function saveNote(withVoiceFeedback = false) {
         const text = noteInput.value.trim();
         if (!text) return;
+
+        // Kayıt başlarken mikrofonu hemen sustur ki bekleme sırasında ses kapmasın
+        if (assistantActive) {
+            pauseMicForSpeech();
+        }
 
         const title = bookSelect.value;
         const type = noteInput.dataset.source || "Yazılı";
@@ -574,19 +609,23 @@
                 books[title].unshift(res.note);
                 noteInput.value = '';
                 delete noteInput.dataset.source;
+                renderNotes();
 
                 if (assistantActive) {
                     isDictating = false;
-                    micBtn.className = "btn-mic listening";
-                    micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
                     statusText.innerText = `"${title}" eserine kayıt alındı. Tekrar seslenebilirsiniz.`;
                     heardText.innerText = "";
+                    await speak("Notunuzu kayda geçirdim efendim.");
+                } else if (withVoiceFeedback) {
+                    await speak("Notunuzu kayda geçirdim efendim.");
                 }
-                renderNotes();
             }
         } finally {
             saveBtn.disabled = false;
             saveBtn.innerText = "🖋️ Kayda Geçir";
+            if (!assistantActive) {
+                isSpeaking = false;
+            }
         }
     }
 
@@ -635,7 +674,7 @@
             if (res.status === "success") {
                 summaryContent.innerText = res.summary;
                 summaryBox.style.display = 'block';
-                speak("Efendim, eserin hulâsasını ve mütalaamı hazırladım.");
+                await speak("Efendim, eserin hulâsasını ve mütalaamı hazırladım.");
             }
         } finally {
             summaryBtn.disabled = false;
