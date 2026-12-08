@@ -43,6 +43,7 @@
 
         .status-text { font-size: 0.85rem; color: #fbbf24; text-align: center; margin-bottom: 6px; min-height: 20px; }
         .heard-text { font-size: 0.8rem; color: #38bdf8; text-align: center; margin-bottom: 12px; min-height: 18px; font-style: italic; }
+        .wake-badge { font-size: 0.72rem; color: #34d399; text-align: center; margin-bottom: 10px; display: none; }
         .hint-box { font-size: 0.78rem; color: var(--text-muted); background: rgba(15, 23, 42, 0.6); padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; border: 1px dashed var(--border); }
         @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
 
@@ -108,6 +109,7 @@
 <!-- Sesli Hitap ve Not Alma -->
 <div class="card">
     <button id="micBtn" class="btn-mic" onclick="toggleAssistant()">🎙️ Kâtib Çelebi'yi Çağır (Sesli Mod)</button>
+    <div id="wakeBadge" class="wake-badge">☀️ Ekran Uyanık Tutuluyor (Kayıt Kesilmez)</div>
     <div id="statusText" class="status-text">Sesli mod kapalı. Başlatıp "Kâtib Çelebi" diye seslenebilirsiniz.</div>
     <div id="heardText" class="heard-text"></div>
     
@@ -143,6 +145,7 @@
     let books = {};
     const audioCache = {};
     let currentAudio = null;
+    let wakeLock = null; // Ekranın kapanmasını engelleyen kilit nesnesi
 
     const bookSelect = document.getElementById('bookSelect');
     const noteInput = document.getElementById('noteInput');
@@ -150,6 +153,7 @@
     const micBtn = document.getElementById('micBtn');
     const statusText = document.getElementById('statusText');
     const heardText = document.getElementById('heardText');
+    const wakeBadge = document.getElementById('wakeBadge');
 
     const voiceSelect = document.getElementById('voiceSelect');
     const rateRange = document.getElementById('rateRange');
@@ -157,7 +161,42 @@
     let recognition;
     let assistantActive = false;
     let isDictating = false;
-    let isSpeaking = false; // Çelebi konuşurken mikrofonu kesin olarak kilitleyen bayrak
+    let isSpeaking = false;
+
+    // Ekran Uyanık Tutma Kilidi (Screen Wake Lock API)
+    async function requestWakeLock() {
+        if ('wakeLock' in navigator) {
+            try {
+                wakeLock = await navigator.wakeLock.request('screen');
+                wakeBadge.style.display = 'block';
+                wakeLock.addEventListener('release', () => {
+                    wakeBadge.style.display = 'none';
+                });
+            } catch (err) {
+                console.warn('Wake Lock alınamadı:', err);
+            }
+        }
+    }
+
+    async function releaseWakeLock() {
+        if (wakeLock !== null) {
+            try {
+                await wakeLock.release();
+                wakeLock = null;
+            } catch (err) {}
+        }
+        wakeBadge.style.display = 'none';
+    }
+
+    // Sekmeye veya uygulamaya geri dönüldüğünde kilidi ve mikrofonu otomatik yenile
+    document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState === 'visible' && assistantActive) {
+            await requestWakeLock();
+            if (!isSpeaking && recognition) {
+                try { recognition.start(); } catch (e) {}
+            }
+        }
+    });
 
     function loadVoicePrefs() {
         const savedVoice = localStorage.getItem('katib_gemini_voice') || 'Charon';
@@ -194,7 +233,6 @@
     }
 
     function resumeMicAfterSpeech() {
-        // Odadaki hoparlör yankısının sönümlenmesi için 450ms bekle, sonra mikrofonu aç
         setTimeout(() => {
             isSpeaking = false;
             if (assistantActive) {
@@ -266,7 +304,6 @@
         return URL.createObjectURL(blob);
     }
 
-    // Seçili Gemini Sesi ile Tutarlı ve Yankısız Konuşma Motoru
     async function speak(text, onComplete) {
         pauseMicForSpeech();
 
@@ -405,7 +442,6 @@
         recognition.interimResults = true;
 
         recognition.onresult = (event) => {
-            // Çelebi konuşurken gelen hiçbir sesi işleme alma
             if (isSpeaking) return;
 
             let finalTranscript = '';
@@ -427,7 +463,6 @@
 
             const combined = (finalTranscript + interimTranscript).toLocaleLowerCase('tr-TR');
 
-            // 1. Nöbet Modu: Hitap kelimesini yakalama
             if (!isDictating) {
                 const wakeWords = ["katip", "kâtip", "katib", "çelebi", "fatih çelebi", "kadir çelebi"];
                 const triggered = wakeWords.some(word => combined.includes(word));
@@ -442,30 +477,25 @@
                 return;
             }
 
-            // 2. Dikte Modu: Sadece kesinleşmiş (final) cümleleri işle
             if (finalTranscript) {
                 const cleanFinal = finalTranscript.trim();
                 const lowerClean = cleanFinal.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '');
 
-                // Yanlışlıkla hitap kelimesi tekrar duyulduysa nota ekleme
                 if (["katip çelebi", "kâtib çelebi", "kâtip çelebi", "çelebi"].includes(lowerClean)) {
                     return;
                 }
 
-                // Kitap değiştirme komutu mu?
                 const targetBook = extractBookSwitchCommand(cleanFinal);
                 if (targetBook) {
                     switchOrCreateBookVoice(targetBook);
                     return;
                 }
 
-                // Kaydetme komutu mu?
                 if (lowerClean === "kaydet" || lowerClean === "notu kaydet" || lowerClean === "kayda geçir") {
-                    saveNote(true); // Sesli onay vererek kaydet
+                    saveNote(true);
                     return;
                 }
 
-                // Normal not metni
                 noteInput.value += finalTranscript;
                 noteInput.dataset.source = "Sesli";
             }
@@ -482,7 +512,6 @@
         };
 
         recognition.onend = () => {
-            // Sadece asistan aktifse ve Çelebi konuşmuyorsa mikrofonu yeniden başlat
             if (assistantActive && !isSpeaking) {
                 try { recognition.start(); } catch (e) {}
             }
@@ -492,13 +521,14 @@
         micBtn.innerText = "⚠️ Tarayıcınız sesli hitabı desteklemiyor";
     }
 
-    function toggleAssistant() {
+    async function toggleAssistant() {
         if (assistantActive) {
             stopAll();
         } else {
             assistantActive = true;
             isDictating = false;
             isSpeaking = false;
+            await requestWakeLock(); // Sesli mod başladığında ekranı kilitle
             updateMicButtonState();
             statusText.innerText = `Aktif Eser: "${bookSelect.value}". Not için 'Kâtib Çelebi' demeniz yeterli.`;
             heardText.innerText = "Mikrofon dinlemede...";
@@ -506,10 +536,11 @@
         }
     }
 
-    function stopAll() {
+    async function stopAll() {
         assistantActive = false;
         isDictating = false;
         isSpeaking = false;
+        await releaseWakeLock(); // Sesli mod kapanınca ekran kilidini bırak
         if (recognition) {
             try { recognition.abort(); } catch(e) {}
         }
@@ -591,7 +622,6 @@
         const text = noteInput.value.trim();
         if (!text) return;
 
-        // Kayıt başlarken mikrofonu hemen sustur ki bekleme sırasında ses kapmasın
         if (assistantActive) {
             pauseMicForSpeech();
         }
