@@ -20,7 +20,7 @@
         body { background-color: var(--bg); color: var(--text); padding: 16px; max-width: 720px; margin: 0 auto; line-height: 1.6; }
         header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
         h1 { font-size: 1.4rem; display: flex; align-items: center; gap: 10px; color: #fbbf24; }
-        .badge { background: var(--primary); color: #fff; font-size: 0.72rem; padding: 3px 8px; border-radius: 12px; }
+        .badge { background: var(--success); color: #fff; font-size: 0.72rem; padding: 3px 8px; border-radius: 12px; }
         
         .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
         .row { display: flex; gap: 10px; margin-bottom: 12px; }
@@ -62,35 +62,32 @@
 <body>
 
 <header>
-    <h1>📜 Kâtib Çelebi <span class="badge">Gemini Doğal Ses</span></h1>
+    <h1>📜 Kâtib Çelebi <span class="badge">Bulut v2 • Sınırsız Ses</span></h1>
     <button class="btn-sm" onclick="toggleVoicePanel()">⚙️ Ses Ayarı</button>
 </header>
 
-<!-- Gemini Ses Özelleştirme Paneli -->
+<!-- Ses Özelleştirme Paneli -->
 <div id="voicePanel" class="card" style="display: none; border-color: var(--primary);">
-    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Gemini Ses Karakteri Seçimi</h3>
+    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Kâtib Çelebi Ses ve Hitabet Ayarları</h3>
     
     <div class="slider-group">
-        <div class="slider-label"><span>Gemini Ses Sanatçısı (Tüm Uygulamada Sabit Kalır)</span></div>
+        <div class="slider-label"><span>Ses Karakteri (Render Neural TTS - Sınırsız)</span></div>
         <select id="voiceSelect" onchange="saveVoicePrefs()">
-            <option value="Charon">Charon — Tok, Bilge ve Ağırbaşlı (Erkek)</option>
-            <option value="Fenrir">Fenrir — Güçlü, Net ve Dinamik (Erkek)</option>
-            <option value="Puck">Puck — Samimi, Akıcı ve Orta Ton (Erkek)</option>
-            <option value="Kore">Kore — Duru, Sakin ve Diksiyonu Güçlü (Kadın)</option>
-            <option value="Aoede">Aoede — Sıcak, Edebi ve Yumuşak (Kadın)</option>
+            <option value="Ahmet">Ahmet — Tok, Bilge ve Ağırbaşlı (Önerilen)</option>
+            <option value="Emel">Emel — Duru, Sakin ve Edebi (Kadın)</option>
         </select>
     </div>
 
     <div class="slider-group">
         <div class="slider-label">
-            <span>Oynatma Hızı</span>
+            <span>Konuşma Hızı</span>
             <span id="rateVal">1.00x</span>
         </div>
         <input type="range" id="rateRange" min="0.75" max="1.35" step="0.05" value="1.00" oninput="updateVoiceUI()">
     </div>
 
     <div style="display: flex; justify-content: flex-end; gap: 10px;">
-        <button id="testVoiceBtn" class="btn-primary" onclick="testVoice()">🔊 Seçili Sesi Dinle</button>
+        <button id="testVoiceBtn" class="btn-primary" onclick="testVoice()">🔊 Sesi Test Et</button>
     </div>
 </div>
 
@@ -140,12 +137,12 @@
 </div>
 
 <script>
-    const API_URL = "https://script.google.com/macros/s/AKfycbz6Sy57TZbpTN0G-zZOCnSavMRJMiCr5LcRxhhH-tUUpHlcCnWN_qYuQiiBrJSqrEkV/exec";
+    const API_URL = "https://katib-celebi-api-1.onrender.com/api";
 
     let books = {};
-    const audioCache = {};
+    const memoryAudioCache = {};
     let currentAudio = null;
-    let wakeLock = null; // Ekranın kapanmasını engelleyen kilit nesnesi
+    let wakeLock = null;
 
     const bookSelect = document.getElementById('bookSelect');
     const noteInput = document.getElementById('noteInput');
@@ -163,7 +160,6 @@
     let isDictating = false;
     let isSpeaking = false;
 
-    // Ekran Uyanık Tutma Kilidi (Screen Wake Lock API)
     async function requestWakeLock() {
         if ('wakeLock' in navigator) {
             try {
@@ -172,9 +168,7 @@
                 wakeLock.addEventListener('release', () => {
                     wakeBadge.style.display = 'none';
                 });
-            } catch (err) {
-                console.warn('Wake Lock alınamadı:', err);
-            }
+            } catch (err) {}
         }
     }
 
@@ -188,7 +182,6 @@
         wakeBadge.style.display = 'none';
     }
 
-    // Sekmeye veya uygulamaya geri dönüldüğünde kilidi ve mikrofonu otomatik yenile
     document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'visible' && assistantActive) {
             await requestWakeLock();
@@ -199,8 +192,8 @@
     });
 
     function loadVoicePrefs() {
-        const savedVoice = localStorage.getItem('katib_gemini_voice') || 'Charon';
-        const savedRate = localStorage.getItem('katib_gemini_rate') || '1.00';
+        const savedVoice = localStorage.getItem('katib_edge_voice') || 'Ahmet';
+        const savedRate = localStorage.getItem('katib_edge_rate') || '1.00';
         voiceSelect.value = savedVoice;
         rateRange.value = savedRate;
         document.getElementById('rateVal').innerText = `${parseFloat(savedRate).toFixed(2)}x`;
@@ -212,8 +205,8 @@
     }
 
     function saveVoicePrefs() {
-        localStorage.setItem('katib_gemini_voice', voiceSelect.value);
-        localStorage.setItem('katib_gemini_rate', rateRange.value);
+        localStorage.setItem('katib_edge_voice', voiceSelect.value);
+        localStorage.setItem('katib_edge_rate', rateRange.value);
     }
 
     function toggleVoicePanel() {
@@ -267,41 +260,48 @@
             byteNumbers[i] = byteCharacters.charCodeAt(i);
         }
         const byteArray = new Uint8Array(byteNumbers);
-
-        if (mimeType && (mimeType.includes('wav') || mimeType.includes('mp3') || mimeType.includes('ogg'))) {
-            const blob = new Blob([byteArray], { type: mimeType });
-            return URL.createObjectURL(blob);
-        }
-
-        const sampleRate = 24000;
-        const wavBuffer = new ArrayBuffer(44 + byteArray.length);
-        const view = new DataView(wavBuffer);
-
-        const writeString = (offset, string) => {
-            for (let i = 0; i < string.length; i++) {
-                view.setUint8(offset + i, string.charCodeAt(i));
-            }
-        };
-
-        writeString(0, 'RIFF');
-        view.setUint32(4, 36 + byteArray.length, true);
-        writeString(8, 'WAVE');
-        writeString(12, 'fmt ');
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, 1, true);
-        view.setUint32(24, sampleRate, true);
-        view.setUint32(28, sampleRate * 2, true);
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-        writeString(36, 'data');
-        view.setUint32(40, byteArray.length, true);
-
-        const wavBytes = new Uint8Array(wavBuffer);
-        wavBytes.set(byteArray, 44);
-
-        const blob = new Blob([wavBytes], { type: 'audio/wav' });
+        const blob = new Blob([byteArray], { type: mimeType || 'audio/mp3' });
         return URL.createObjectURL(blob);
+    }
+
+    function getPersistentAudio(cacheKey) {
+        if (memoryAudioCache[cacheKey]) return memoryAudioCache[cacheKey];
+        try {
+            const saved = localStorage.getItem('edge_tts_' + cacheKey);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                const url = createPlayableAudioUrl(parsed.data, parsed.mimeType);
+                memoryAudioCache[cacheKey] = url;
+                return url;
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function savePersistentAudio(cacheKey, data, mimeType) {
+        try {
+            localStorage.setItem('edge_tts_' + cacheKey, JSON.stringify({ data, mimeType }));
+        } catch (e) {
+            Object.keys(localStorage).forEach(k => {
+                if (k.startsWith('edge_tts_')) localStorage.removeItem(k);
+            });
+        }
+    }
+
+    function speakWithFallback(text, onComplete) {
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'tr-TR';
+            utterance.rate = parseFloat(rateRange.value) || 0.95;
+            utterance.pitch = 0.85;
+            utterance.onend = () => { resumeMicAfterSpeech(); if (onComplete) onComplete(); };
+            utterance.onerror = () => { resumeMicAfterSpeech(); if (onComplete) onComplete(); };
+            window.speechSynthesis.speak(utterance);
+        } else {
+            resumeMicAfterSpeech();
+            if (onComplete) onComplete();
+        }
     }
 
     async function speak(text, onComplete) {
@@ -312,21 +312,22 @@
             currentAudio = null;
         }
 
-        const selectedVoice = voiceSelect.value || 'Charon';
+        const selectedVoice = voiceSelect.value || 'Ahmet';
         const cacheKey = `${selectedVoice}::${text}`;
 
         try {
-            let audioUrl = audioCache[cacheKey];
+            let audioUrl = getPersistentAudio(cacheKey);
 
             if (!audioUrl) {
                 const res = await callBackend({ action: "speak", text: text, voice: selectedVoice });
                 if (res.status === "success" && res.audio && res.audio.data) {
                     audioUrl = createPlayableAudioUrl(res.audio.data, res.audio.mimeType);
+                    memoryAudioCache[cacheKey] = audioUrl;
                     if (text.length < 150) {
-                        audioCache[cacheKey] = audioUrl;
+                        savePersistentAudio(cacheKey, res.audio.data, res.audio.mimeType);
                     }
                 } else {
-                    throw new Error(res.message || "Ses verisi alınamadı");
+                    throw new Error(res.message || "Ses üretilemedi");
                 }
             }
 
@@ -342,27 +343,24 @@
 
             audio.onerror = () => {
                 currentAudio = null;
-                resumeMicAfterSpeech();
-                if (onComplete) onComplete();
+                speakWithFallback(text, onComplete);
             };
 
             await audio.play();
         } catch (err) {
-            console.error("Gemini TTS Hatası:", err);
-            statusText.innerText = `Ses Motoru Uyarısı (${selectedVoice}): ${err.message}`;
-            resumeMicAfterSpeech();
-            if (onComplete) onComplete();
+            console.error("Render TTS Hatası:", err);
+            statusText.innerText = "Ses sunucusuna bağlanılırken gecikme oldu, yedek ses kullanıldı.";
+            speakWithFallback(text, onComplete);
         }
     }
 
     async function testVoice() {
         const btn = document.getElementById('testVoiceBtn');
-        const voiceName = voiceSelect.options[voiceSelect.selectedIndex].text.split('—')[0].trim();
         btn.disabled = true;
         btn.innerText = "⏳ Ses hazırlanıyor...";
-        await speak(`Buyurun efendim, ben ${voiceName} sesiyle Kâtib Çelebi. İlim meclisimizde notlarınızı almaya hazırım.`);
+        await speak("Buyurun efendim, Kâtib Çelebi hizmetinizdedir. Bulut sunucumuz üzerinden sınırsız sesle notlarınızı almaya hazırım.");
         btn.disabled = false;
-        btn.innerText = "🔊 Seçili Sesi Dinle";
+        btn.innerText = "🔊 Sesi Test Et";
     }
 
     async function readSummaryAloud() {
@@ -380,7 +378,7 @@
     async function callBackend(payload) {
         const response = await fetch(API_URL, {
             method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
         });
         return await response.json();
@@ -416,13 +414,13 @@
             bookSelect.value = matchedKey;
             localStorage.setItem('katib_active_book', matchedKey);
             renderNotes();
-            statusText.innerText = `Aktif eser "${matchedKey}" olarak değiştirildi. Notunuzu söyleyebilirsiniz.`;
+            statusText.innerText = `Aktif eser "${matchedKey}" olarak değiştirildi.`;
             await speak(`${matchedKey} eserine geçtim efendim, dinliyorum.`);
         } else {
             books[formattedName] = [];
             populateBookSelect(formattedName);
             localStorage.setItem('katib_active_book', formattedName);
-            statusText.innerText = `Yeni eser "${formattedName}" açıldı. Notunuzu söyleyebilirsiniz.`;
+            statusText.innerText = `Yeni eser "${formattedName}" açıldı.`;
             
             await speak(`${formattedName} adlı yeni eseri açtım efendim, dinliyorum.`);
 
@@ -528,7 +526,7 @@
             assistantActive = true;
             isDictating = false;
             isSpeaking = false;
-            await requestWakeLock(); // Sesli mod başladığında ekranı kilitle
+            await requestWakeLock();
             updateMicButtonState();
             statusText.innerText = `Aktif Eser: "${bookSelect.value}". Not için 'Kâtib Çelebi' demeniz yeterli.`;
             heardText.innerText = "Mikrofon dinlemede...";
@@ -540,13 +538,16 @@
         assistantActive = false;
         isDictating = false;
         isSpeaking = false;
-        await releaseWakeLock(); // Sesli mod kapanınca ekran kilidini bırak
+        await releaseWakeLock();
         if (recognition) {
             try { recognition.abort(); } catch(e) {}
         }
         if (currentAudio) {
             currentAudio.pause();
             currentAudio = null;
+        }
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
         }
         updateMicButtonState();
         statusText.innerText = "Sesli mod kapatıldı.";
@@ -562,7 +563,7 @@
                 books = json.data;
             }
         } catch (e) {
-            statusText.innerText = "Hafıza bağlantısı kurulamadı.";
+            statusText.innerText = "Hafıza bağlantısı kurulamadı. Render sunucusu uyanıyor olabilir, birkaç saniye sonra yenileyin.";
         }
         if (Object.keys(books).length === 0) {
             books["İlk Eserim"] = [];
