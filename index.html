@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kâtib Çelebi - İlim ve Kitap Asistanı</title>
+    <title>Kâtib Çelebi - Okuma Arkadaşın</title>
     <style>
         :root {
             --bg: #0f172a;
@@ -68,22 +68,22 @@
 
 <!-- Ses Özelleştirme Paneli -->
 <div id="voicePanel" class="card" style="display: none; border-color: var(--primary);">
-    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Kâtib Çelebi Ses ve Hitabet Ayarları</h3>
+    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Ses ve Konuşma Hızı Ayarı</h3>
     
     <div class="slider-group">
-        <div class="slider-label"><span>Ses Karakteri (Render Neural TTS - Sınırsız)</span></div>
+        <div class="slider-label"><span>Ses Karakteri (Render Neural TTS)</span></div>
         <select id="voiceSelect" onchange="saveVoicePrefs()">
-            <option value="Ahmet">Ahmet — Tok, Bilge ve Ağırbaşlı (Önerilen)</option>
-            <option value="Emel">Emel — Duru, Sakin ve Edebi (Kadın)</option>
+            <option value="Ahmet">Ahmet — Doğal, Net ve Samimi (Erkek)</option>
+            <option value="Emel">Emel — Duru, Akıcı ve Sıcak (Kadın)</option>
         </select>
     </div>
 
     <div class="slider-group">
         <div class="slider-label">
             <span>Konuşma Hızı</span>
-            <span id="rateVal">1.00x</span>
+            <span id="rateVal">1.05x</span>
         </div>
-        <input type="range" id="rateRange" min="0.75" max="1.35" step="0.05" value="1.00" oninput="updateVoiceUI()">
+        <input type="range" id="rateRange" min="0.80" max="1.35" step="0.05" value="1.05" oninput="updateVoiceUI()">
     </div>
 
     <div style="display: flex; justify-content: flex-end; gap: 10px;">
@@ -107,30 +107,30 @@
 <div class="card">
     <button id="micBtn" class="btn-mic" onclick="toggleAssistant()">🎙️ Kâtib Çelebi'yi Çağır (Sesli Mod)</button>
     <div id="wakeBadge" class="wake-badge">☀️ Ekran Uyanık Tutuluyor (Kayıt Kesilmez)</div>
-    <div id="statusText" class="status-text">Sesli mod kapalı. Başlatıp "Kâtib Çelebi" diye seslenebilirsiniz.</div>
+    <div id="statusText" class="status-text">Sesli mod kapalı. Başlatıp "Kâtib Çelebi" diye seslenebilirsin.</div>
     <div id="heardText" class="heard-text"></div>
     
     <div class="hint-box">
-        💡 <strong>Sesli Komutlar:</strong> Çelebi'yi çağırdıktan sonra <em>"Kitabı değiştir: [Kitap Adı]"</em> veya <em>"[Kitap Adı] kitabına geç"</em> diyerek aktif eseri kilitleyebilir; notunuz bitince <em>"Kaydet"</em> diyebilirsiniz.
+        💡 <strong>Sesli Komutlar:</strong> Çelebi'yi çağırdıktan sonra <em>"Kitabı değiştir: [Kitap Adı]"</em> veya <em>"[Kitap Adı] kitabına geç"</em> diyerek aktif eseri değiştirebilir; notun bitince <em>"Kaydet"</em> diyebilirsin.
     </div>
 
-    <textarea id="noteInput" placeholder="Aktif esere notunuzu sesli yazdırabilir veya doğrudan buraya yazabilirsiniz..."></textarea>
+    <textarea id="noteInput" placeholder="Aktif kitaba notunu sesli yazdırabilir veya doğrudan buraya yazabilirsin..."></textarea>
     <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
         <button id="saveBtn" class="btn-primary" onclick="saveNote()">🖋️ Kayda Geçir</button>
     </div>
 </div>
 
-<!-- Kayıtlı Notlar ve Hulâsa -->
+<!-- Kayıtlı Notlar ve Mütalaa -->
 <div class="card">
     <h3 style="margin-bottom: 15px; font-size: 1.1rem;">Tutulan Kayıtlar</h3>
     <div id="notesList"><div class="empty-state">Kayıtlar getiriliyor...</div></div>
     
-    <button id="summaryBtn" class="btn-success" onclick="generateSummary()">✨ Eseri Tamamla ve Kâtib Çelebi'ye Yorumlat</button>
+    <button id="summaryBtn" class="btn-success" onclick="generateSummary()">✨ Kitabı Tamamla ve Kâtib Çelebi ile Tartış</button>
     
     <div id="summaryBox" class="summary-box">
         <div class="summary-header">
-            <h3>📑 Kâtib Çelebi'nin Hulâsası ve Mütalaası</h3>
-            <button id="readSummaryBtn" class="btn-sm" onclick="readSummaryAloud()">🔊 Mütalaayı Sesli Dinle</button>
+            <h3>📑 Kâtib Çelebi'nin Değerlendirmesi</h3>
+            <button id="readSummaryBtn" class="btn-sm" onclick="readSummaryAloud()">🔊 Değerlendirmeyi Dinle</button>
         </div>
         <div id="summaryContent"></div>
     </div>
@@ -138,6 +138,25 @@
 
 <script>
     const API_URL = "https://katib-celebi-api-1.onrender.com/api";
+
+    // Samimi ve doğal tepki havuzları (Her seferinde farklı bir cümle seçer)
+    const WAKE_REPLIES = [
+        "Buradayım, seni dinliyorum.",
+        "Evet, notun nedir?",
+        "Söyle bakalım, ne yakaladın?",
+        "Dinliyorum, paylaşabilirsin."
+    ];
+
+    const SAVE_REPLIES = [
+        "Tamamdır, notunu aldım.",
+        "Kaydettim, güzel bir nokta.",
+        "Ekledim listeye, devam edebilirsin.",
+        "Not ettim, zihnine sağlık."
+    ];
+
+    function pickRandom(arr) {
+        return arr[Math.floor(Math.random() * arr.length)];
+    }
 
     let books = {};
     const memoryAudioCache = {};
@@ -193,7 +212,7 @@
 
     function loadVoicePrefs() {
         const savedVoice = localStorage.getItem('katib_edge_voice') || 'Ahmet';
-        const savedRate = localStorage.getItem('katib_edge_rate') || '1.00';
+        const savedRate = localStorage.getItem('katib_edge_rate') || '1.05';
         voiceSelect.value = savedVoice;
         rateRange.value = savedRate;
         document.getElementById('rateVal').innerText = `${parseFloat(savedRate).toFixed(2)}x`;
@@ -221,7 +240,7 @@
         }
         if (assistantActive) {
             micBtn.className = "btn-mic speaking";
-            micBtn.innerText = "🗣️ Kâtib Çelebi Konuşuyor (Mikrofon Kilitli)...";
+            micBtn.innerText = "🗣️ Kâtib Çelebi Konuşuyor...";
         }
     }
 
@@ -249,7 +268,7 @@
             micBtn.innerText = `🔴 Dinliyor (${activeBook})...`;
         } else {
             micBtn.className = "btn-mic listening";
-            micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslenin...";
+            micBtn.innerText = "👂 Nöbette: 'Kâtib Çelebi' diye seslen...";
         }
     }
 
@@ -293,8 +312,7 @@
             window.speechSynthesis.cancel();
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.lang = 'tr-TR';
-            utterance.rate = parseFloat(rateRange.value) || 0.95;
-            utterance.pitch = 0.85;
+            utterance.rate = parseFloat(rateRange.value) || 1.05;
             utterance.onend = () => { resumeMicAfterSpeech(); if (onComplete) onComplete(); };
             utterance.onerror = () => { resumeMicAfterSpeech(); if (onComplete) onComplete(); };
             window.speechSynthesis.speak(utterance);
@@ -332,7 +350,7 @@
             }
 
             const audio = new Audio(audioUrl);
-            audio.playbackRate = parseFloat(rateRange.value) || 1.0;
+            audio.playbackRate = parseFloat(rateRange.value) || 1.05;
             currentAudio = audio;
 
             audio.onended = () => {
@@ -349,7 +367,6 @@
             await audio.play();
         } catch (err) {
             console.error("Render TTS Hatası:", err);
-            statusText.innerText = "Ses sunucusuna bağlanılırken gecikme oldu, yedek ses kullanıldı.";
             speakWithFallback(text, onComplete);
         }
     }
@@ -358,7 +375,7 @@
         const btn = document.getElementById('testVoiceBtn');
         btn.disabled = true;
         btn.innerText = "⏳ Ses hazırlanıyor...";
-        await speak("Buyurun efendim, Kâtib Çelebi hizmetinizdedir. Bulut sunucumuz üzerinden sınırsız sesle notlarınızı almaya hazırım.");
+        await speak("Selam, ben Kâtib Çelebi. Okurken yakaladığın fikirleri birlikte not alıp üzerine konuşmaya hazırım.");
         btn.disabled = false;
         btn.innerText = "🔊 Sesi Test Et";
     }
@@ -368,10 +385,10 @@
         if (!text) return;
         const btn = document.getElementById('readSummaryBtn');
         btn.disabled = true;
-        btn.innerText = "⏳ Seslendiriliyor...";
+        btn.innerText = "⏳ Okunuyor...";
         await speak(text, () => {
             btn.disabled = false;
-            btn.innerText = "🔊 Mütalaayı Sesli Dinle";
+            btn.innerText = "🔊 Değerlendirmeyi Dinle";
         });
     }
 
@@ -414,15 +431,15 @@
             bookSelect.value = matchedKey;
             localStorage.setItem('katib_active_book', matchedKey);
             renderNotes();
-            statusText.innerText = `Aktif eser "${matchedKey}" olarak değiştirildi.`;
-            await speak(`${matchedKey} eserine geçtim efendim, dinliyorum.`);
+            statusText.innerText = `Aktif kitap "${matchedKey}" olarak değiştirildi.`;
+            await speak(`Tamamdır, ${matchedKey} sayfasını açtım, dinliyorum.`);
         } else {
             books[formattedName] = [];
             populateBookSelect(formattedName);
             localStorage.setItem('katib_active_book', formattedName);
-            statusText.innerText = `Yeni eser "${formattedName}" açıldı.`;
+            statusText.innerText = `Yeni kitap "${formattedName}" açıldı.`;
             
-            await speak(`${formattedName} adlı yeni eseri açtım efendim, dinliyorum.`);
+            await speak(`${formattedName} için yeni bir sayfa açtım, seni dinliyorum.`);
 
             const res = await callBackend({ action: "createBook", kitap: formattedName });
             if (res.status === "success") {
@@ -468,9 +485,9 @@
                 if (triggered) {
                     isDictating = true;
                     const activeBook = bookSelect.value;
-                    statusText.innerText = `Buyurun efendim, "${activeBook}" için dinliyorum...`;
+                    statusText.innerText = `"${activeBook}" için dinliyorum...`;
                     heardText.innerText = "";
-                    speak("Buyurun efendim, dinliyorum.");
+                    speak(pickRandom(WAKE_REPLIES));
                 }
                 return;
             }
@@ -502,7 +519,7 @@
         recognition.onerror = (e) => {
             if (isSpeaking) return;
             if (e.error === 'not-allowed') {
-                statusText.innerText = "Mikrofon izni verilmedi. Tarayıcı ayarlarından izin verin.";
+                statusText.innerText = "Mikrofon izni verilmedi. Tarayıcı ayarlarından izin ver.";
                 stopAll();
             } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
                 heardText.innerText = `Ses motoru uyarısı: ${e.error}`;
@@ -516,7 +533,7 @@
         };
     } else {
         micBtn.disabled = true;
-        micBtn.innerText = "⚠️ Tarayıcınız sesli hitabı desteklemiyor";
+        micBtn.innerText = "⚠️ Tarayıcı sesli hitabı desteklemiyor";
     }
 
     async function toggleAssistant() {
@@ -528,7 +545,7 @@
             isSpeaking = false;
             await requestWakeLock();
             updateMicButtonState();
-            statusText.innerText = `Aktif Eser: "${bookSelect.value}". Not için 'Kâtib Çelebi' demeniz yeterli.`;
+            statusText.innerText = `Aktif Kitap: "${bookSelect.value}". Not için 'Kâtib Çelebi' demen yeterli.`;
             heardText.innerText = "Mikrofon dinlemede...";
             try { recognition.start(); } catch(e) {}
         }
@@ -563,7 +580,7 @@
                 books = json.data;
             }
         } catch (e) {
-            statusText.innerText = "Hafıza bağlantısı kurulamadı. Render sunucusu uyanıyor olabilir, birkaç saniye sonra yenileyin.";
+            statusText.innerText = "Hafıza bağlantısı kurulamadı. Birkaç saniye sonra sayfayı yenile.";
         }
         if (Object.keys(books).length === 0) {
             books["İlk Eserim"] = [];
@@ -594,7 +611,7 @@
     }
 
     async function addBook() {
-        const title = prompt("Okuduğunuz eserin adını girin:");
+        const title = prompt("Okuduğun kitabın adını gir:");
         if (title && title.trim() !== "") {
             const cleanTitle = title.trim();
             if (!books[cleanTitle]) {
@@ -611,7 +628,7 @@
 
     async function deleteCurrentBook() {
         const title = bookSelect.value;
-        if (confirm(`"${title}" eserini ve tüm kayıtlarını silmek istediğinize emin misiniz?`)) {
+        if (confirm(`"${title}" kitabını ve tüm kayıtlarını silmek istediğine emin misin?`)) {
             delete books[title];
             if (Object.keys(books).length === 0) books["Yeni Eser"] = [];
             populateBookSelect();
@@ -644,11 +661,11 @@
 
                 if (assistantActive) {
                     isDictating = false;
-                    statusText.innerText = `"${title}" eserine kayıt alındı. Tekrar seslenebilirsiniz.`;
+                    statusText.innerText = `"${title}" kitabına not alındı. Tekrar seslenebilirsin.`;
                     heardText.innerText = "";
-                    await speak("Notunuzu kayda geçirdim efendim.");
+                    await speak(pickRandom(SAVE_REPLIES));
                 } else if (withVoiceFeedback) {
-                    await speak("Notunuzu kayda geçirdim efendim.");
+                    await speak(pickRandom(SAVE_REPLIES));
                 }
             }
         } finally {
@@ -675,7 +692,7 @@
         document.getElementById('summaryBox').style.display = 'none';
 
         if (visibleNotes.length === 0) {
-            notesList.innerHTML = '<div class="empty-state">Bu eser için henüz bir kayıt düşülmemiş.</div>';
+            notesList.innerHTML = '<div class="empty-state">Bu kitap için henüz bir not düşülmemiş.</div>';
             return;
         }
 
@@ -697,7 +714,7 @@
         const summaryContent = document.getElementById('summaryContent');
 
         summaryBtn.disabled = true;
-        summaryBtn.innerText = "⏳ Kâtib Çelebi notları mütalaa ediyor...";
+        summaryBtn.innerText = "⏳ Notların inceleniyor...";
         summaryBox.style.display = 'none';
 
         try {
@@ -705,11 +722,11 @@
             if (res.status === "success") {
                 summaryContent.innerText = res.summary;
                 summaryBox.style.display = 'block';
-                await speak("Efendim, eserin hulâsasını ve mütalaamı hazırladım.");
+                await speak("Notlarını inceledim ve değerlendirmemi hazırladım.");
             }
         } finally {
             summaryBtn.disabled = false;
-            summaryBtn.innerText = "✨ Eseri Tamamla ve Kâtib Çelebi'ye Yorumlat";
+            summaryBtn.innerText = "✨ Kitabı Tamamla ve Kâtib Çelebi ile Tartış";
         }
     }
 
