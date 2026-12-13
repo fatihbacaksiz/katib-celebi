@@ -62,7 +62,7 @@
 <body>
 
 <header>
-    <h1>📜 Kâtib Çelebi <span class="badge">Bulut v2 • Sınırsız Ses</span></h1>
+    <h1>📜 Kâtib Çelebi <span class="badge">Bulut v2 • Yankı Korumalı</span></h1>
     <button class="btn-sm" onclick="toggleVoicePanel()">⚙️ Ses Ayarı</button>
 </header>
 
@@ -119,7 +119,7 @@
     <div id="heardText" class="heard-text"></div>
     
     <div class="hint-box">
-        💡 <strong>İpucu:</strong> <em>"Kâtib Çelebi"</em> dedikten sonra beklemeden notunu söyleyebilir, cümlenin sonunda <em>"...kaydet"</em> diyerek tek nefeste kayda alabilirsin. Kalabalıkta yanlış algılama olursa <em>"İptal et"</em> demen yeterli.
+        💡 <strong>İpucu:</strong> <em>"Kâtib Çelebi"</em> dedikten sonra notunu söyleyip cümlenin sonunda <em>"...kaydet"</em> diyerek tek nefeste kayda alabilirsin. Yanlış algılama olursa <em>"İptal et"</em> demen yeterli.
     </div>
 
     <textarea id="noteInput" placeholder="Aktif kitaba notunu sesli yazdırabilir veya doğrudan buraya yazabilirsin..."></textarea>
@@ -148,7 +148,6 @@
 <script>
     const API_URL = "https://katib-celebi-api-1.onrender.com/api";
 
-    // Kısa ve anında tepki veren uyandırma onayları (Başlangıç kelimelerini yutmaması için kısa tutuldu)
     const WAKE_REPLIES = [
         "Dinliyorum.",
         "Buradayım.",
@@ -187,8 +186,10 @@
     let assistantActive = false;
     let isDictating = false;
     let isSpeaking = false;
-    let confirmedNoteText = ""; // Kesinleşmiş cümleleri tutan temiz tampon
-    let silenceTimer = null;    // Kalabalıkta yanlış tetiklemeyi kapatan zamanlayıcı
+    let ignoreAudioUntil = 0;     // Hoparlör yankısını engellemek için zaman damgası
+    let lastSpokenClean = "";     // Çelebi'nin kendi söylediği son cümle (yankı filtresi)
+    let confirmedNoteText = "";
+    let silenceTimer = null;
 
     async function requestWakeLock() {
         if ('wakeLock' in navigator) {
@@ -252,7 +253,6 @@
     function resetSilenceTimeout() {
         clearTimeout(silenceTimer);
         if (isDictating) {
-            // 15 saniye boyunca yeni konuşma olmazsa kalabalık gürültüsünü önlemek için nöbete dön
             silenceTimer = setTimeout(() => {
                 if (isDictating && !confirmedNoteText.trim()) {
                     isDictating = false;
@@ -284,7 +284,7 @@
                     try { recognition.start(); } catch(e) {}
                 }
             }
-        }, 350);
+        }, 400);
     }
 
     function updateMicButtonState() {
@@ -338,25 +338,38 @@
         }
     }
 
-    function speakWithFallback(text, onComplete) {
+    function speakWithFallback(text, onComplete, skipMicPause = false) {
         if ('speechSynthesis' in window) {
             window.speechSynthesis.cancel();
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.lang = 'tr-TR';
             utterance.rate = parseFloat(rateRange.value) || 1.05;
-            utterance.onend = () => { resumeMicAfterSpeech(); if (onComplete) onComplete(); };
-            utterance.onerror = () => { resumeMicAfterSpeech(); if (onComplete) onComplete(); };
+            if (skipMicPause) ignoreAudioUntil = Date.now() + 1800;
+            utterance.onend = () => {
+                if (skipMicPause) ignoreAudioUntil = Date.now() + 350;
+                else resumeMicAfterSpeech();
+                if (onComplete) onComplete();
+            };
+            utterance.onerror = () => {
+                if (!skipMicPause) resumeMicAfterSpeech();
+                if (onComplete) onComplete();
+            };
             window.speechSynthesis.speak(utterance);
         } else {
-            resumeMicAfterSpeech();
+            if (!skipMicPause) resumeMicAfterSpeech();
             if (onComplete) onComplete();
         }
     }
 
-    // skipMicPause = true olduğunda mikrofonu kapatmadan konuşur (başlangıç kelimeleri kaybolmaz)
     async function speak(text, onComplete, skipMicPause = false) {
+        // Yankı filtresi için son söylenen metni kaydet
+        lastSpokenClean = text.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '').trim();
+
         if (!skipMicPause) {
             pauseMicForSpeech();
+        } else {
+            // Ses sunucudan gelene ve oynatılana kadar mikrofondan gelen hoparlör yankısını sustur
+            ignoreAudioUntil = Date.now() + 2500;
         }
 
         if (currentAudio) {
@@ -387,21 +400,31 @@
             audio.playbackRate = parseFloat(rateRange.value) || 1.05;
             currentAudio = audio;
 
+            if (skipMicPause) {
+                // Ses dosyası çalmaya başladığında süresi boyunca yankı korumasını açık tut
+                ignoreAudioUntil = Date.now() + 2000;
+            }
+
             audio.onended = () => {
                 currentAudio = null;
-                if (!skipMicPause) resumeMicAfterSpeech();
+                if (skipMicPause) {
+                    // Ses bittikten sonra hoparlör yankısının sönmesi için 350ms daha bekle
+                    ignoreAudioUntil = Date.now() + 350;
+                } else {
+                    resumeMicAfterSpeech();
+                }
                 if (onComplete) onComplete();
             };
 
             audio.onerror = () => {
                 currentAudio = null;
-                if (!skipMicPause) speakWithFallback(text, onComplete);
+                speakWithFallback(text, onComplete, skipMicPause);
             };
 
             await audio.play();
         } catch (err) {
             console.error("Render TTS Hatası:", err);
-            if (!skipMicPause) speakWithFallback(text, onComplete);
+            speakWithFallback(text, onComplete, skipMicPause);
         }
     }
 
@@ -483,12 +506,28 @@
         }
     }
 
-    // Cümlenin içindeki uyandırma kelimesini sıyırıp arkasından hemen gelen notu kurtarır
     function stripWakeWordFromStart(text) {
         return text.replace(/^(?:selam|merhaba|hadi|hey)?\s*(?:kâtib|katip|katib|fatih|kadir)?\s*çelebi[,.:;!?]?\s*/i, '').trim();
     }
 
-    // Cümlenin sonunda "kaydet / notu kaydet / kayda geçir" varsa yakalar ve metinden temizler
+    // Hoparlörden geri seken Çelebi repliklerini temizler
+    function stripSelfEcho(text) {
+        let cleaned = text.trim();
+        const selfPhrases = [
+            /^dinliyorum[.,!?]*\s*/i,
+            /^buradayım[.,!?]*\s*/i,
+            /^evet,?\s*söyle[.,!?]*\s*/i,
+            /^tamamdır,?\s*notunu\s*aldım[.,!?]*\s*/i,
+            /^kaydettim,?\s*güzel\s*bir\s*nokta[.,!?]*\s*/i,
+            /^ekledim\s*listeye,?\s*devam\s*edebilirsin[.,!?]*\s*/i,
+            /^not\s*ettim,?\s*zihnine\s*sağlık[.,!?]*\s*/i
+        ];
+        for (const regex of selfPhrases) {
+            cleaned = cleaned.replace(regex, '').trim();
+        }
+        return cleaned;
+    }
+
     function checkAndStripSaveCommand(text) {
         const saveRegex = /(?:[,.;!?]|\s)*(?:tamamdır\s+|hadi\s+|bunu\s+)?(?:notu\s+)?(?:kaydet|kayıt\s+et|kayda\s+geçir)[.,!?]*$/i;
         if (saveRegex.test(text.trim())) {
@@ -513,7 +552,8 @@
         recognition.interimResults = true;
 
         recognition.onresult = (event) => {
-            if (isSpeaking) return;
+            // Çelebi uzun bir cümle konuşuyorsa veya kısa yankı penceresi aktifse sesi yoksay
+            if (isSpeaking || Date.now() < ignoreAudioUntil) return;
 
             const minConfidence = parseFloat(confRange.value) || 0.65;
             let finalTranscript = '';
@@ -524,7 +564,6 @@
                 const transcript = resItem.transcript;
                 const confidence = resItem.confidence;
 
-                // Kalabalık ortamda düşük güvenilirlikli uzak sesleri ele
                 if (event.results[i].isFinal && confidence > 0 && confidence < minConfidence) {
                     continue;
                 }
@@ -537,13 +576,17 @@
             }
 
             const rawText = (finalTranscript || interimTranscript).trim();
-            if (rawText) {
-                heardText.innerText = `Duyulan: "${rawText}"`;
-            }
+            if (!rawText) return;
+
+            // Hoparlörden geri dönen Çelebi sesini temizle
+            const echoFilteredRaw = stripSelfEcho(rawText);
+            if (!echoFilteredRaw) return;
+
+            heardText.innerText = `Duyulan: "${echoFilteredRaw}"`;
 
             const combined = (finalTranscript + interimTranscript).toLocaleLowerCase('tr-TR');
 
-            // 1. NÖBET MODU: Hitap kelimesini yakalama
+            // 1. NÖBET MODU
             if (!isDictating) {
                 const wakeWords = ["katip çelebi", "kâtib çelebi", "kâtip çelebi", "katib çelebi", "çelebi"];
                 const triggered = wakeWords.some(word => combined.includes(word));
@@ -555,17 +598,15 @@
                     resetSilenceTimeout();
                     statusText.innerText = `"${bookSelect.value}" için dinliyorum...`;
                     
-                    // Mikrofonu kapatmadan çok kısa onay sesi ver ki başlangıç kelimelerin hiç kesilmesin
                     speak(pickRandom(WAKE_REPLIES), null, true);
 
-                    // Eğer "Kâtib Çelebi" dedikten hemen sonra duraksamadan cümleye başladıysan o kısmı da yakala
                     if (finalTranscript) {
-                        const afterWake = stripWakeWordFromStart(finalTranscript);
+                        const afterWake = stripSelfEcho(stripWakeWordFromStart(finalTranscript));
                         if (afterWake.length > 2) {
                             const { shouldSave, cleanedText } = checkAndStripSaveCommand(afterWake);
                             if (cleanedText) {
                                 confirmedNoteText += cleanedText + " ";
-                                noteInput.value = confirmedNoteText;
+                                noteInput.value = confirmedNoteText.trim();
                                 noteInput.dataset.source = "Sesli";
                             }
                             if (shouldSave) {
@@ -577,27 +618,25 @@
                 return;
             }
 
-            // 2. DİKTE MODU: Konuşurken canlı önizleme + kesinleşen metni işleme
+            // 2. DİKTE MODU
             resetSilenceTimeout();
 
             if (interimTranscript && !finalTranscript) {
-                const cleanInterim = stripWakeWordFromStart(interimTranscript);
+                const cleanInterim = stripSelfEcho(stripWakeWordFromStart(interimTranscript));
                 if (cleanInterim) {
                     noteInput.value = (confirmedNoteText + cleanInterim).trim();
                 }
             }
 
             if (finalTranscript) {
-                let cleanFinal = stripWakeWordFromStart(finalTranscript).trim();
+                let cleanFinal = stripSelfEcho(stripWakeWordFromStart(finalTranscript)).trim();
                 if (!cleanFinal) return;
 
-                // Çelebi'nin kendi kısa onay kelimesini ("Dinliyorum", "Buradayım") yanlışlıkla duyduysa atla
                 const lowerOnly = cleanFinal.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '');
-                if (["dinliyorum", "buradayım", "evet söyle", "evet"].includes(lowerOnly)) {
+                if (lastSpokenClean && lowerOnly === lastSpokenClean) {
                     return;
                 }
 
-                // İptal komutu (Kalabalıkta yanlış metin girdiyse tek komutla temizle)
                 if (["iptal", "iptal et", "vazgeç", "sil bunu"].includes(lowerOnly)) {
                     clearCurrentDraft();
                     isDictating = false;
@@ -607,14 +646,12 @@
                     return;
                 }
 
-                // Kitap değiştirme komutu
                 const targetBook = extractBookSwitchCommand(cleanFinal);
                 if (targetBook) {
                     switchOrCreateBookVoice(targetBook);
                     return;
                 }
 
-                // Cümle içinde veya sonunda "kaydet" komutu kontrolü
                 const { shouldSave, cleanedText } = checkAndStripSaveCommand(cleanFinal);
 
                 if (cleanedText) {
@@ -656,6 +693,7 @@
             assistantActive = true;
             isDictating = false;
             isSpeaking = false;
+            ignoreAudioUntil = 0;
             confirmedNoteText = noteInput.value ? noteInput.value.trim() + " " : "";
             await requestWakeLock();
             updateMicButtonState();
@@ -669,6 +707,7 @@
         assistantActive = false;
         isDictating = false;
         isSpeaking = false;
+        ignoreAudioUntil = 0;
         clearTimeout(silenceTimer);
         await releaseWakeLock();
         if (recognition) {
@@ -752,7 +791,6 @@
     }
 
     async function saveNote(withVoiceFeedback = false) {
-        // Kaydet butonuna basıldığında henüz kesinleşmemiş son kelimeleri de dahil et
         const text = noteInput.value.trim();
         if (!text) return;
 
