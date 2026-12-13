@@ -25,7 +25,7 @@
         .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
         .row { display: flex; gap: 10px; margin-bottom: 12px; }
         select, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 1rem; }
-        textarea { resize: vertical; min-height: 95px; }
+        textarea { resize: vertical; min-height: 105px; }
         
         button { padding: 12px 16px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -68,7 +68,7 @@
 
 <!-- Ses Özelleştirme Paneli -->
 <div id="voicePanel" class="card" style="display: none; border-color: var(--primary);">
-    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Ses ve Konuşma Hızı Ayarı</h3>
+    <h3 style="font-size: 1rem; color: #fbbf24; margin-bottom: 12px;">🎙️ Ses ve Ortam Hassasiyeti Ayarı</h3>
     
     <div class="slider-group">
         <div class="slider-label"><span>Ses Karakteri (Render Neural TTS)</span></div>
@@ -84,6 +84,14 @@
             <span id="rateVal">1.05x</span>
         </div>
         <input type="range" id="rateRange" min="0.80" max="1.35" step="0.05" value="1.05" oninput="updateVoiceUI()">
+    </div>
+
+    <div class="slider-group">
+        <div class="slider-label">
+            <span>Kalabalık Ortam Gürültü Filtresi (Yüksek = Sadece Net Sesler)</span>
+            <span id="confVal">%65</span>
+        </div>
+        <input type="range" id="confRange" min="0.40" max="0.85" step="0.05" value="0.65" oninput="updateVoiceUI()">
     </div>
 
     <div style="display: flex; justify-content: flex-end; gap: 10px;">
@@ -111,11 +119,12 @@
     <div id="heardText" class="heard-text"></div>
     
     <div class="hint-box">
-        💡 <strong>Sesli Komutlar:</strong> Çelebi'yi çağırdıktan sonra <em>"Kitabı değiştir: [Kitap Adı]"</em> veya <em>"[Kitap Adı] kitabına geç"</em> diyerek aktif eseri değiştirebilir; notun bitince <em>"Kaydet"</em> diyebilirsin.
+        💡 <strong>İpucu:</strong> <em>"Kâtib Çelebi"</em> dedikten sonra beklemeden notunu söyleyebilir, cümlenin sonunda <em>"...kaydet"</em> diyerek tek nefeste kayda alabilirsin. Kalabalıkta yanlış algılama olursa <em>"İptal et"</em> demen yeterli.
     </div>
 
     <textarea id="noteInput" placeholder="Aktif kitaba notunu sesli yazdırabilir veya doğrudan buraya yazabilirsin..."></textarea>
-    <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+    <div style="display: flex; justify-content: space-between; margin-top: 10px;">
+        <button class="btn-danger-sm" onclick="clearCurrentDraft()">Temizle</button>
         <button id="saveBtn" class="btn-primary" onclick="saveNote()">🖋️ Kayda Geçir</button>
     </div>
 </div>
@@ -139,12 +148,11 @@
 <script>
     const API_URL = "https://katib-celebi-api-1.onrender.com/api";
 
-    // Samimi ve doğal tepki havuzları (Her seferinde farklı bir cümle seçer)
+    // Kısa ve anında tepki veren uyandırma onayları (Başlangıç kelimelerini yutmaması için kısa tutuldu)
     const WAKE_REPLIES = [
-        "Buradayım, seni dinliyorum.",
-        "Evet, notun nedir?",
-        "Söyle bakalım, ne yakaladın?",
-        "Dinliyorum, paylaşabilirsin."
+        "Dinliyorum.",
+        "Buradayım.",
+        "Evet, söyle."
     ];
 
     const SAVE_REPLIES = [
@@ -173,11 +181,14 @@
 
     const voiceSelect = document.getElementById('voiceSelect');
     const rateRange = document.getElementById('rateRange');
+    const confRange = document.getElementById('confRange');
 
     let recognition;
     let assistantActive = false;
     let isDictating = false;
     let isSpeaking = false;
+    let confirmedNoteText = ""; // Kesinleşmiş cümleleri tutan temiz tampon
+    let silenceTimer = null;    // Kalabalıkta yanlış tetiklemeyi kapatan zamanlayıcı
 
     async function requestWakeLock() {
         if ('wakeLock' in navigator) {
@@ -213,24 +224,44 @@
     function loadVoicePrefs() {
         const savedVoice = localStorage.getItem('katib_edge_voice') || 'Ahmet';
         const savedRate = localStorage.getItem('katib_edge_rate') || '1.05';
+        const savedConf = localStorage.getItem('katib_mic_conf') || '0.65';
         voiceSelect.value = savedVoice;
         rateRange.value = savedRate;
+        confRange.value = savedConf;
         document.getElementById('rateVal').innerText = `${parseFloat(savedRate).toFixed(2)}x`;
+        document.getElementById('confVal').innerText = `%${Math.round(parseFloat(savedConf) * 100)}`;
     }
 
     function updateVoiceUI() {
         document.getElementById('rateVal').innerText = `${parseFloat(rateRange.value).toFixed(2)}x`;
+        document.getElementById('confVal').innerText = `%${Math.round(parseFloat(confRange.value) * 100)}`;
         saveVoicePrefs();
     }
 
     function saveVoicePrefs() {
         localStorage.setItem('katib_edge_voice', voiceSelect.value);
         localStorage.setItem('katib_edge_rate', rateRange.value);
+        localStorage.setItem('katib_mic_conf', confRange.value);
     }
 
     function toggleVoicePanel() {
         const panel = document.getElementById('voicePanel');
         panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    }
+
+    function resetSilenceTimeout() {
+        clearTimeout(silenceTimer);
+        if (isDictating) {
+            // 15 saniye boyunca yeni konuşma olmazsa kalabalık gürültüsünü önlemek için nöbete dön
+            silenceTimer = setTimeout(() => {
+                if (isDictating && !confirmedNoteText.trim()) {
+                    isDictating = false;
+                    updateMicButtonState();
+                    statusText.innerText = "Ses gelmediği için tekrar nöbet moduna geçildi.";
+                    heardText.innerText = "";
+                }
+            }, 15000);
+        }
     }
 
     function pauseMicForSpeech() {
@@ -253,7 +284,7 @@
                     try { recognition.start(); } catch(e) {}
                 }
             }
-        }, 450);
+        }, 350);
     }
 
     function updateMicButtonState() {
@@ -322,8 +353,11 @@
         }
     }
 
-    async function speak(text, onComplete) {
-        pauseMicForSpeech();
+    // skipMicPause = true olduğunda mikrofonu kapatmadan konuşur (başlangıç kelimeleri kaybolmaz)
+    async function speak(text, onComplete, skipMicPause = false) {
+        if (!skipMicPause) {
+            pauseMicForSpeech();
+        }
 
         if (currentAudio) {
             currentAudio.pause();
@@ -355,19 +389,19 @@
 
             audio.onended = () => {
                 currentAudio = null;
-                resumeMicAfterSpeech();
+                if (!skipMicPause) resumeMicAfterSpeech();
                 if (onComplete) onComplete();
             };
 
             audio.onerror = () => {
                 currentAudio = null;
-                speakWithFallback(text, onComplete);
+                if (!skipMicPause) speakWithFallback(text, onComplete);
             };
 
             await audio.play();
         } catch (err) {
             console.error("Render TTS Hatası:", err);
-            speakWithFallback(text, onComplete);
+            if (!skipMicPause) speakWithFallback(text, onComplete);
         }
     }
 
@@ -449,6 +483,28 @@
         }
     }
 
+    // Cümlenin içindeki uyandırma kelimesini sıyırıp arkasından hemen gelen notu kurtarır
+    function stripWakeWordFromStart(text) {
+        return text.replace(/^(?:selam|merhaba|hadi|hey)?\s*(?:kâtib|katip|katib|fatih|kadir)?\s*çelebi[,.:;!?]?\s*/i, '').trim();
+    }
+
+    // Cümlenin sonunda "kaydet / notu kaydet / kayda geçir" varsa yakalar ve metinden temizler
+    function checkAndStripSaveCommand(text) {
+        const saveRegex = /(?:[,.;!?]|\s)*(?:tamamdır\s+|hadi\s+|bunu\s+)?(?:notu\s+)?(?:kaydet|kayıt\s+et|kayda\s+geçir)[.,!?]*$/i;
+        if (saveRegex.test(text.trim())) {
+            const cleanedText = text.trim().replace(saveRegex, '').trim();
+            return { shouldSave: true, cleanedText };
+        }
+        return { shouldSave: false, cleanedText: text };
+    }
+
+    function clearCurrentDraft() {
+        confirmedNoteText = "";
+        noteInput.value = "";
+        delete noteInput.dataset.source;
+        heardText.innerText = "";
+    }
+
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         recognition = new SpeechRecognition();
@@ -459,11 +515,20 @@
         recognition.onresult = (event) => {
             if (isSpeaking) return;
 
+            const minConfidence = parseFloat(confRange.value) || 0.65;
             let finalTranscript = '';
             let interimTranscript = '';
 
             for (let i = event.resultIndex; i < event.results.length; ++i) {
-                const transcript = event.results[i][0].transcript;
+                const resItem = event.results[i][0];
+                const transcript = resItem.transcript;
+                const confidence = resItem.confidence;
+
+                // Kalabalık ortamda düşük güvenilirlikli uzak sesleri ele
+                if (event.results[i].isFinal && confidence > 0 && confidence < minConfidence) {
+                    continue;
+                }
+
                 if (event.results[i].isFinal) {
                     finalTranscript += transcript + ' ';
                 } else {
@@ -478,41 +543,89 @@
 
             const combined = (finalTranscript + interimTranscript).toLocaleLowerCase('tr-TR');
 
+            // 1. NÖBET MODU: Hitap kelimesini yakalama
             if (!isDictating) {
-                const wakeWords = ["katip", "kâtip", "katib", "çelebi", "fatih çelebi", "kadir çelebi"];
+                const wakeWords = ["katip çelebi", "kâtib çelebi", "kâtip çelebi", "katib çelebi", "çelebi"];
                 const triggered = wakeWords.some(word => combined.includes(word));
 
                 if (triggered) {
                     isDictating = true;
-                    const activeBook = bookSelect.value;
-                    statusText.innerText = `"${activeBook}" için dinliyorum...`;
-                    heardText.innerText = "";
-                    speak(pickRandom(WAKE_REPLIES));
+                    confirmedNoteText = noteInput.value ? noteInput.value.trim() + " " : "";
+                    updateMicButtonState();
+                    resetSilenceTimeout();
+                    statusText.innerText = `"${bookSelect.value}" için dinliyorum...`;
+                    
+                    // Mikrofonu kapatmadan çok kısa onay sesi ver ki başlangıç kelimelerin hiç kesilmesin
+                    speak(pickRandom(WAKE_REPLIES), null, true);
+
+                    // Eğer "Kâtib Çelebi" dedikten hemen sonra duraksamadan cümleye başladıysan o kısmı da yakala
+                    if (finalTranscript) {
+                        const afterWake = stripWakeWordFromStart(finalTranscript);
+                        if (afterWake.length > 2) {
+                            const { shouldSave, cleanedText } = checkAndStripSaveCommand(afterWake);
+                            if (cleanedText) {
+                                confirmedNoteText += cleanedText + " ";
+                                noteInput.value = confirmedNoteText;
+                                noteInput.dataset.source = "Sesli";
+                            }
+                            if (shouldSave) {
+                                saveNote(true);
+                            }
+                        }
+                    }
                 }
                 return;
             }
 
-            if (finalTranscript) {
-                const cleanFinal = finalTranscript.trim();
-                const lowerClean = cleanFinal.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '');
+            // 2. DİKTE MODU: Konuşurken canlı önizleme + kesinleşen metni işleme
+            resetSilenceTimeout();
 
-                if (["katip çelebi", "kâtib çelebi", "kâtip çelebi", "çelebi"].includes(lowerClean)) {
+            if (interimTranscript && !finalTranscript) {
+                const cleanInterim = stripWakeWordFromStart(interimTranscript);
+                if (cleanInterim) {
+                    noteInput.value = (confirmedNoteText + cleanInterim).trim();
+                }
+            }
+
+            if (finalTranscript) {
+                let cleanFinal = stripWakeWordFromStart(finalTranscript).trim();
+                if (!cleanFinal) return;
+
+                // Çelebi'nin kendi kısa onay kelimesini ("Dinliyorum", "Buradayım") yanlışlıkla duyduysa atla
+                const lowerOnly = cleanFinal.toLocaleLowerCase('tr-TR').replace(/[.,!?]+$/, '');
+                if (["dinliyorum", "buradayım", "evet söyle", "evet"].includes(lowerOnly)) {
                     return;
                 }
 
+                // İptal komutu (Kalabalıkta yanlış metin girdiyse tek komutla temizle)
+                if (["iptal", "iptal et", "vazgeç", "sil bunu"].includes(lowerOnly)) {
+                    clearCurrentDraft();
+                    isDictating = false;
+                    updateMicButtonState();
+                    statusText.innerText = "Not iptal edildi, tekrar nöbetteyim.";
+                    speak("Tamamdır, iptal ettim.");
+                    return;
+                }
+
+                // Kitap değiştirme komutu
                 const targetBook = extractBookSwitchCommand(cleanFinal);
                 if (targetBook) {
                     switchOrCreateBookVoice(targetBook);
                     return;
                 }
 
-                if (lowerClean === "kaydet" || lowerClean === "notu kaydet" || lowerClean === "kayda geçir") {
-                    saveNote(true);
-                    return;
+                // Cümle içinde veya sonunda "kaydet" komutu kontrolü
+                const { shouldSave, cleanedText } = checkAndStripSaveCommand(cleanFinal);
+
+                if (cleanedText) {
+                    confirmedNoteText += cleanedText + " ";
+                    noteInput.value = confirmedNoteText.trim();
+                    noteInput.dataset.source = "Sesli";
                 }
 
-                noteInput.value += finalTranscript;
-                noteInput.dataset.source = "Sesli";
+                if (shouldSave) {
+                    saveNote(true);
+                }
             }
         };
 
@@ -543,6 +656,7 @@
             assistantActive = true;
             isDictating = false;
             isSpeaking = false;
+            confirmedNoteText = noteInput.value ? noteInput.value.trim() + " " : "";
             await requestWakeLock();
             updateMicButtonState();
             statusText.innerText = `Aktif Kitap: "${bookSelect.value}". Not için 'Kâtib Çelebi' demen yeterli.`;
@@ -555,6 +669,7 @@
         assistantActive = false;
         isDictating = false;
         isSpeaking = false;
+        clearTimeout(silenceTimer);
         await releaseWakeLock();
         if (recognition) {
             try { recognition.abort(); } catch(e) {}
@@ -637,9 +752,11 @@
     }
 
     async function saveNote(withVoiceFeedback = false) {
+        // Kaydet butonuna basıldığında henüz kesinleşmemiş son kelimeleri de dahil et
         const text = noteInput.value.trim();
         if (!text) return;
 
+        clearTimeout(silenceTimer);
         if (assistantActive) {
             pauseMicForSpeech();
         }
@@ -655,8 +772,7 @@
             const res = await callBackend({ action: "addNote", kitap: title, tur: type, metin: text });
             if (res.status === "success") {
                 books[title].unshift(res.note);
-                noteInput.value = '';
-                delete noteInput.dataset.source;
+                clearCurrentDraft();
                 renderNotes();
 
                 if (assistantActive) {
